@@ -103,15 +103,16 @@ async function resolveAgents(flags: SetupFlags, scope: Scope): Promise<AgentName
   return detected;
 }
 
-async function isConnected(name: AgentName, scope: Scope): Promise<boolean> {
+export async function isConnected(name: AgentName, scope: Scope): Promise<boolean> {
   const agent = getAgent(name);
   if (await hasMcpEntry(agent, scope)) return true;
   // Plugin installs are tracked per user, so they only say something about the global scope.
   return scope === "global" && agent.plugin ? isPluginInstalled(agent.plugin.kind) : false;
 }
 
-async function promptScope(cmd: Command): Promise<Scope> {
-  if (cmd.getOptionValueSource("project") !== undefined) return cmd.opts().project ? "project" : "global";
+/** `fixed` is the scope a flag already chose; without one, ask. */
+async function promptScope(fixed: Scope | undefined): Promise<Scope> {
+  if (fixed) return fixed;
   return ui.pickOne<Scope>(
     "Where should Upstash be set up?",
     [
@@ -242,8 +243,19 @@ export async function runSetup(cmd: Command): Promise<AgentResult[]> {
   if (!["auto", "plugin", "mcp"].includes(mode)) throw plainError(`--mode must be auto, plugin, or mcp (got ${mode})`);
 
   if (!isInteractive(flags)) return runPlain(flags, mode);
+  const fixedScope: Scope | undefined =
+    cmd.getOptionValueSource("project") !== undefined ? (flags.project ? "project" : "global") : undefined;
+  return runInteractiveSafely(flags, mode, fixedScope);
+}
+
+/** The prompted setup flow with default flags, for other commands that offer it (e.g. `login`). */
+export function runInteractiveSetup(): Promise<AgentResult[]> {
+  return runInteractiveSafely({ mode: "auto" }, "auto", undefined);
+}
+
+async function runInteractiveSafely(flags: SetupFlags, mode: Mode, fixedScope: Scope | undefined): Promise<AgentResult[]> {
   try {
-    return await runInteractive(cmd, flags, mode);
+    return await runInteractive(flags, mode, fixedScope);
   } catch (err) {
     if (!(err instanceof ui.SetupCancelled)) throw err;
     ui.cancelled(err.message);
@@ -270,11 +282,11 @@ async function runPlain(flags: SetupFlags, mode: Mode): Promise<AgentResult[]> {
   return results;
 }
 
-async function runInteractive(cmd: Command, flags: SetupFlags, mode: Mode): Promise<AgentResult[]> {
+async function runInteractive(flags: SetupFlags, mode: Mode, fixedScope: Scope | undefined): Promise<AgentResult[]> {
   const dryRun = Boolean(flags.dryRun);
   ui.intro(dryRun ? "Upstash setup (dry run)" : "Upstash setup");
 
-  const scope = await promptScope(cmd);
+  const scope = await promptScope(fixedScope);
   const agents = await promptAgents(flags, scope);
   if (agents.length === 0) throw noAgentsError("selected");
 

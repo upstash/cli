@@ -2,6 +2,7 @@ import { Command, InvalidArgumentError } from "commander";
 import { resolveAuth } from "../../auth.js";
 import { request } from "../../client.js";
 import { printJSON } from "../../output.js";
+import { afterCreate } from "../../agent-hints.js";
 import { BLOB_VISIBILITIES } from "../../types.js";
 import type { BlobBucket, BlobVisibility } from "../../types.js";
 import { checkEnvFileTarget, ENV_FILE_HELP, saveBucketToken } from "./env-file.js";
@@ -107,6 +108,7 @@ export function registerBlobCreate(blob: Command): void {
         });
         if (flags.writeEnv === undefined) {
           printJSON(bucket);
+          await afterCreate("blob");
           return;
         }
         try {
@@ -118,6 +120,7 @@ export function registerBlobCreate(blob: Command): void {
               `run: upstash blob get ${bucket.name} --write-env ${shellQuote(flags.writeEnv)}`,
           );
         }
+        await afterCreate("blob");
       },
     );
 }

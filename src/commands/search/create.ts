@@ -2,6 +2,7 @@ import { Command } from "commander";
 import { resolveAuth } from "../../auth.js";
 import { request } from "../../client.js";
 import { printJSON } from "../../output.js";
+import { afterCreate } from "../../agent-hints.js";
 import { SEARCH_REGIONS, SEARCH_PLANS } from "../../types.js";
 import type { SearchIndex } from "../../types.js";
 
@@ -16,5 +17,6 @@ export function registerSearchCreate(search: Command): void {
       const auth = resolveAuth(command);
       const idx = await request<SearchIndex>(auth, "POST", "/v2/search", { name: flags.name, region: flags.region, type: flags.type });
       printJSON(idx);
+      await afterCreate("search");
     });
 }

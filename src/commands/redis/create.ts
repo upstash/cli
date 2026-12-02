@@ -2,6 +2,7 @@ import { Command } from "commander";
 import { resolveAuth } from "../../auth.js";
 import { request } from "../../client.js";
 import { printJSON } from "../../output.js";
+import { afterCreate } from "../../agent-hints.js";
 import { REGIONS } from "../../types.js";
 import type { Database } from "../../types.js";
 
@@ -21,5 +22,6 @@ export function registerCreate(redis: Command): void {
         read_regions: flags.readRegions,
       });
       printJSON(db);
+      await afterCreate("redis");
     });
 }

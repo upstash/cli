@@ -52,6 +52,20 @@ upstash setup --dry-run                    # show what would change
 
 The MCP server signs in with OAuth: on first use your agent opens a consent page where you pick the account (turn read-only off if the agent should change resources). Setup never writes an API key into an agent's config. Rerunning `setup` updates what it installed.
 
+### Hints and offers from other commands
+
+Other commands point at `setup` where it helps. Nothing here writes to stdout, so JSON output is unchanged.
+
+- **Coding agents.** When the CLI runs under a coding agent (detected from `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CODEX_CI`/`CODEX_SANDBOX`/`CODEX_THREAD_ID`, `CURSOR_AGENT`, `GEMINI_CLI`, `OPENCODE`, `CLINE_ACTIVE`, `AGENT` or `AI_AGENT`), root `--help`, `login`, and `redis|vector|search|blob create` print one line to stderr telling the agent how to run `npx -y upstash@latest setup --<agent> --yes` after asking you. It is skipped when that agent is already connected. Under Claude Code every command except `setup` and `telemetry` also prints a [plugin hint](https://code.claude.com/docs/en/plugins/cli-hints) tag that Claude Code removes from the output.
+- **People at a terminal.** After `upstash login`, if coding agents are installed but none is connected, the CLI asks whether to connect them and runs the `setup` prompts. After `redis|vector|search|blob create`, it offers once per product to install that SDK's skill (`npx -y skills add upstash/skills --skill upstash-<product>-js --yes`; Redis adds `upstash-ratelimit-js`). Your answer is saved in the config file, so it is not asked again.
+- Agents, scripts and piped output are never prompted and nothing is installed for them.
+
+Hints and offers are off when `CI` is set. To turn them off yourself:
+
+```bash
+export UPSTASH_NO_AGENT_HINTS=1
+```
+
 ## Authentication
 
 Grab a Developer API key from the [Upstash Console](https://console.upstash.com/account/api), then save it once per machine:

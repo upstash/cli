@@ -7,7 +7,11 @@ interface StoredConfig {
   email?: string;
   api_key?: string;
   telemetry_disabled?: boolean;
+  /** Answers to the one-time "install the <product> skill?" offer after a create command. */
+  skill_offers?: Record<string, SkillOfferAnswer>;
 }
+
+export type SkillOfferAnswer = "accepted" | "declined";
 
 type RawConfig = StoredConfig & { apiKey?: string };
 
@@ -67,15 +71,25 @@ function writeStoredConfig(body: StoredConfig): string {
   return path;
 }
 
+/** Settings that outlive a login: logging in or out must not reset them. */
+function preferencesOf(existing: RawConfig | null): StoredConfig {
+  return {
+    ...(existing?.telemetry_disabled === undefined ? {} : { telemetry_disabled: existing.telemetry_disabled }),
+    ...(existing?.skill_offers === undefined ? {} : { skill_offers: existing.skill_offers }),
+  };
+}
+
+function credentialsOf(existing: RawConfig | null): StoredConfig {
+  const apiKey = existing?.api_key ?? existing?.apiKey;
+  return {
+    ...(existing?.email === undefined ? {} : { email: existing.email }),
+    ...(apiKey ? { api_key: apiKey } : {}),
+  };
+}
+
 export function writeConfig(auth: Auth): string {
   const existing = readRawConfig(getConfigPath());
-  return writeStoredConfig({
-    email: auth.email,
-    api_key: auth.apiKey,
-    ...(existing?.telemetry_disabled === undefined
-      ? {}
-      : { telemetry_disabled: existing.telemetry_disabled }),
-  });
+  return writeStoredConfig({ email: auth.email, api_key: auth.apiKey, ...preferencesOf(existing) });
 }
 
 export function readTelemetryDisabled(): boolean {
@@ -84,17 +98,25 @@ export function readTelemetryDisabled(): boolean {
 
 export function writeTelemetryDisabled(disabled: boolean): string {
   const existing = readRawConfig(getConfigPath());
+  return writeStoredConfig({ ...credentialsOf(existing), ...preferencesOf(existing), telemetry_disabled: disabled });
+}
+
+export function readSkillOffer(product: string): SkillOfferAnswer | undefined {
+  return readRawConfig(getConfigPath())?.skill_offers?.[product];
+}
+
+export function writeSkillOffer(product: string, answer: SkillOfferAnswer): string {
+  const existing = readRawConfig(getConfigPath());
+  const prefs = preferencesOf(existing);
   return writeStoredConfig({
-    ...(existing?.email === undefined ? {} : { email: existing.email }),
-    ...(existing?.api_key ?? existing?.apiKey
-      ? { api_key: existing.api_key ?? existing.apiKey }
-      : {}),
-    telemetry_disabled: disabled,
+    ...credentialsOf(existing),
+    ...prefs,
+    skill_offers: { ...prefs.skill_offers, [product]: answer },
   });
 }
 
 /**
- * Drops the credentials, keeping any telemetry preference: logging out must not
+ * Drops the credentials, keeping the preferences: logging out must not
  * silently turn telemetry back on. Returns whether credentials were there.
  */
 export function deleteConfig(): boolean {
@@ -102,10 +124,11 @@ export function deleteConfig(): boolean {
   const existing = readRawConfig(path);
   if (!existing) return false;
   const hadCredentials = Boolean(existing.email && (existing.api_key ?? existing.apiKey));
-  if (existing.telemetry_disabled === undefined) {
+  const prefs = preferencesOf(existing);
+  if (Object.keys(prefs).length === 0) {
     rmSync(path);
   } else {
-    writeStoredConfig({ telemetry_disabled: existing.telemetry_disabled });
+    writeStoredConfig(prefs);
   }
   return hadCredentials;
 }

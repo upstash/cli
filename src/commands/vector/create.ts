@@ -2,6 +2,7 @@ import { Command, InvalidArgumentError } from "commander";
 import { resolveAuth } from "../../auth.js";
 import { request } from "../../client.js";
 import { printJSON } from "../../output.js";
+import { afterCreate } from "../../agent-hints.js";
 import { VECTOR_REGIONS, VECTOR_SIMILARITY_FUNCTIONS, VECTOR_INDEX_TYPES, VECTOR_EMBEDDING_MODELS, VECTOR_SPARSE_MODELS, VECTOR_PLANS } from "../../types.js";
 import type { VectorIndex } from "../../types.js";
 
@@ -40,5 +41,6 @@ export function registerVectorCreate(vector: Command): void {
         sparse_embedding_model: flags.sparseEmbeddingModel,
       });
       printJSON(idx);
+      await afterCreate("vector");
     });
 }

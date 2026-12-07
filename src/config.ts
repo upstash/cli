@@ -7,11 +7,9 @@ interface StoredConfig {
   email?: string;
   api_key?: string;
   telemetry_disabled?: boolean;
-  /** Answers to the one-time "install the <product> skill?" offer after a create command. */
-  skill_offers?: Record<string, SkillOfferAnswer>;
+  /** When each coding-agent hint was last printed (ISO time), keyed by agent id or "terminal". */
+  hints_shown?: Record<string, string>;
 }
-
-export type SkillOfferAnswer = "accepted" | "declined";
 
 type RawConfig = StoredConfig & { apiKey?: string };
 
@@ -75,7 +73,7 @@ function writeStoredConfig(body: StoredConfig): string {
 function preferencesOf(existing: RawConfig | null): StoredConfig {
   return {
     ...(existing?.telemetry_disabled === undefined ? {} : { telemetry_disabled: existing.telemetry_disabled }),
-    ...(existing?.skill_offers === undefined ? {} : { skill_offers: existing.skill_offers }),
+    ...(existing?.hints_shown === undefined ? {} : { hints_shown: existing.hints_shown }),
   };
 }
 
@@ -101,17 +99,19 @@ export function writeTelemetryDisabled(disabled: boolean): string {
   return writeStoredConfig({ ...credentialsOf(existing), ...preferencesOf(existing), telemetry_disabled: disabled });
 }
 
-export function readSkillOffer(product: string): SkillOfferAnswer | undefined {
-  return readRawConfig(getConfigPath())?.skill_offers?.[product];
+export function readHintShown(key: string): Date | undefined {
+  const at = readRawConfig(getConfigPath())?.hints_shown?.[key];
+  const date = at ? new Date(at) : undefined;
+  return date && !Number.isNaN(date.getTime()) ? date : undefined;
 }
 
-export function writeSkillOffer(product: string, answer: SkillOfferAnswer): string {
+export function writeHintShown(key: string, at: Date = new Date()): string {
   const existing = readRawConfig(getConfigPath());
   const prefs = preferencesOf(existing);
   return writeStoredConfig({
     ...credentialsOf(existing),
     ...prefs,
-    skill_offers: { ...prefs.skill_offers, [product]: answer },
+    hints_shown: { ...prefs.hints_shown, [key]: at.toISOString() },
   });
 }
 

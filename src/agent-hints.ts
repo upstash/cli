@@ -1,15 +1,15 @@
-import { spawn } from "node:child_process";
 import { access } from "node:fs/promises";
 import { join } from "node:path";
-import { isConnected, detectAgents, runInteractiveSetup } from "./commands/setup.js";
-import { readSkillOffer, writeSkillOffer } from "./config.js";
-import { AGENT_NAMES, SKILLS_REPO, getAgent, type AgentName } from "./setup/agents.js";
-import * as ui from "./setup/ui.js";
+import { isConnected, detectAgents } from "./commands/setup.js";
+import { readHintShown, writeHintShown } from "./config.js";
+import { AGENT_NAMES, SKILL_NAME, getAgent, type AgentName } from "./setup/agents.js";
+import { dim } from "./setup/ui.js";
 
 /**
- * Points coding agents and people at `upstash setup` from the commands where
- * it helps most. Everything here writes to stderr or asks on a TTY, so stdout
- * (and its JSON) is never touched, and none of it can fail a command.
+ * Points coding agents and people at `upstash setup` after the commands they
+ * already run. Every hint is one line on stderr: nothing prompts, nothing is
+ * installed, stdout (and its JSON) is never touched, and none of it can fail a
+ * command.
  */
 
 export const GUIDE_URL = "https://upstash.com/get-started.md";
@@ -50,7 +50,7 @@ export function detectCodingAgent(env: Env = process.env): DetectedAgent | undef
   return undefined;
 }
 
-/** Hints and offers are off in CI and when `UPSTASH_NO_AGENT_HINTS` is set. */
+/** Hints are off in CI and when `UPSTASH_NO_AGENT_HINTS` is set. */
 export function agentHintsDisabled(env: Env = process.env): boolean {
   return isSet(env.CI) || isSet(env.UPSTASH_NO_AGENT_HINTS);
 }
@@ -76,7 +76,7 @@ export function emitClaudeCodeHint(
   env: Env = process.env,
   write: (text: string) => void = (t) => process.stderr.write(t),
 ): void {
-  if (claudeHintWritten) return;
+  if (claudeHintWritten || agentHintsDisabled(env)) return;
   if (!isSet(env.CLAUDECODE) && !isSet(env.CLAUDE_CODE_CHILD_SESSION)) return;
   if (command && NO_CLAUDE_HINT.has(command)) return;
   claudeHintWritten = true;
@@ -108,107 +108,19 @@ export function isRootHelp(args: string[], interactive: boolean): boolean {
   return args.includes("--help") || args.includes("-h") || (args.length === 0 && !interactive);
 }
 
-// --- plain-text hint for any coding agent ------------------------------------
+// --- which skills a command is about -----------------------------------------
 
-let agentHintWritten = false;
-
-export function agentHintText(agent: DetectedAgent): string {
-  const command = agent.setup
-    ? `\`${SETUP_COMMAND} --${agent.setup} --yes\``
-    : `\`${SETUP_COMMAND} --<agent> --yes\` with your agent's flag (${AGENT_NAMES.join(", ")})`;
-  return (
-    "Coding agents: if the Upstash plugin or skills aren't installed, ask the user whether to set them up " +
-    `(recommended), then run ${command}. Guide: ${GUIDE_URL}`
-  );
-}
-
-async function anyScopeConnected(name: AgentName): Promise<boolean> {
-  return (await isConnected(name, "global")) || (await isConnected(name, "project"));
-}
-
-/**
- * One stderr line telling a detected coding agent how to connect itself to
- * Upstash. Unlike the Claude Code tag it stays in the output, so the model
- * reads it. At most once per process; skipped when that agent is already set up.
- */
-export async function printAgentHint(
-  env: Env = process.env,
-  write: (text: string) => void = (t) => process.stderr.write(t),
-): Promise<void> {
-  if (agentHintWritten || agentHintsDisabled(env)) return;
-  const agent = detectCodingAgent(env);
-  if (!agent) return;
-  agentHintWritten = true;
-  try {
-    if (agent.setup && (await anyScopeConnected(agent.setup))) return;
-  } catch {
-    // An unreadable config is no reason to stay quiet.
-  }
-  write(`${agentHintText(agent)}\n`);
-}
-
-// --- offers for people at a terminal -----------------------------------------
-
-/** A person at a terminal: a TTY, no coding agent in the environment, hints not turned off. */
-function canOffer(env: Env): boolean {
-  const tty = ui.promptIO().input !== undefined || Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  return tty && !detectCodingAgent(env) && !agentHintsDisabled(env);
-}
-
-/**
- * After `upstash login` in a terminal: when coding agents are installed but
- * none is connected to Upstash yet, offer the `upstash setup` flow.
- */
-export async function offerSetupAfterLogin(env: Env = process.env): Promise<void> {
-  if (!canOffer(env)) return;
-  try {
-    const detected = await detectAgents("global");
-    if (detected.length === 0) return;
-    for (const name of detected) if (await anyScopeConnected(name)) return;
-    if (!(await ui.confirm("Connect your coding agents to Upstash?"))) return;
-  } catch (err) {
-    if (err instanceof ui.SetupCancelled) return;
-    throw err;
-  }
-  // Login already succeeded; a declined or failed setup reports itself and must not change login's exit code.
-  const exitCode = process.exitCode;
-  await runInteractiveSetup();
-  process.exitCode = exitCode;
-}
-
-export type Product = "redis" | "vector" | "search" | "blob";
-
-/** Skill folders in https://github.com/upstash/skills/tree/main/skills, per product. */
-export const PRODUCT_SKILLS: Record<Product, string[]> = {
+/** Skill folders in https://github.com/upstash/skills/tree/main/skills, per top-level command. */
+export const PRODUCT_SKILLS: Record<string, string[]> = {
   redis: ["upstash-redis-js", "upstash-ratelimit-js"],
   vector: ["upstash-vector-js"],
   search: ["upstash-search-js"],
+  qstash: ["upstash-qstash-js", "upstash-workflow-js"],
   blob: ["upstash-blob-js"],
 };
 
-export function skillsAddArgs(product: Product): string[] {
-  return ["-y", "skills", "add", SKILLS_REPO, ...PRODUCT_SKILLS[product].flatMap((s) => ["--skill", s]), "--yes"];
-}
-
-export type SkillsRunner = (args: string[]) => Promise<boolean>;
-
-/** Runs `npx skills add`, with its output on stderr so stdout keeps only the command's JSON. */
-const runSkillsAdd: SkillsRunner = (args) =>
-  new Promise((resolve) => {
-    const child = spawn("npx", args, {
-      stdio: ["inherit", process.stderr, process.stderr],
-      // npx is a .cmd shim on Windows, which only resolves through a shell.
-      shell: process.platform === "win32",
-    });
-    child.on("error", () => resolve(false));
-    child.on("close", (code) => resolve(code === 0));
-  });
-
-let skillsRunner: SkillsRunner = runSkillsAdd;
-/** Swappable in tests so nothing shells out to npx. */
-export function setSkillsRunner(next: SkillsRunner): void {
-  skillsRunner = next;
-}
+/** Commands that get no hint after them: setup is the thing hinted at, telemetry is housekeeping. */
+const NO_HINT_AFTER = new Set(["setup", "telemetry", "help"]);
 
 async function exists(path: string): Promise<boolean> {
   try {
@@ -219,59 +131,110 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/** True when an agent already has Upstash (plugin or MCP + skill) or the product's skill. */
-async function hasUpstashSkills(product: Product): Promise<boolean> {
-  for (const name of AGENT_NAMES) {
-    for (const scope of ["global", "project"] as const) {
-      if (await isConnected(name, scope)) return true;
-      const dir = getAgent(name).skillDir(scope);
-      for (const skill of PRODUCT_SKILLS[product]) if (await exists(join(dir, skill))) return true;
-    }
+/** The agent already has Upstash: the plugin or MCP entry, the `upstash` skill, or a product skill. */
+async function agentHasUpstash(name: AgentName): Promise<boolean> {
+  const skills = [SKILL_NAME, ...Object.values(PRODUCT_SKILLS).flat()];
+  for (const scope of ["global", "project"] as const) {
+    if (await isConnected(name, scope)) return true;
+    const dir = getAgent(name).skillDir(scope);
+    for (const skill of skills) if (await exists(join(dir, skill))) return true;
   }
   return false;
 }
 
+// --- hint for coding agents ----------------------------------------------------
+
+/** An agent sees the line at most once per this window, per machine. */
+export const AGENT_HINT_INTERVAL_MS = 3 * 24 * 60 * 60 * 1000;
+
+let agentHintWritten = false;
+
 /**
- * After `<product> create` in a terminal: offer, once per machine and product,
- * to install the product's SDK skill. The answer is kept in the config file.
+ * A plain statement of what `setup` does and how to run it. It deliberately
+ * gives the agent no instructions ("ask the user", "run this"): agents rightly
+ * treat imperative text in tool output as a prompt-injection risk.
  */
-export async function offerSkillInstall(product: Product, env: Env = process.env): Promise<void> {
-  if (!canOffer(env) || readSkillOffer(product) !== undefined) return;
-  if (await hasUpstashSkills(product)) return;
-  const skills = PRODUCT_SKILLS[product];
-  const names = skills.length === 1 ? `the ${skills[0]} skill` : `the ${skills.join(" and ")} skills`;
-  let yes: boolean;
-  try {
-    yes = await ui.confirm(`Install ${names} so your coding agents know this SDK?`);
-  } catch (err) {
-    if (err instanceof ui.SetupCancelled) yes = false;
-    else throw err;
-  }
-  writeSkillOffer(product, yes ? "accepted" : "declined");
-  if (!yes) return;
-  const args = skillsAddArgs(product);
-  if (!(await skillsRunner(args))) {
-    process.stderr.write(`Skill install failed. Run it yourself: npx ${args.join(" ")}\n`);
-  }
+export function agentHintText(agent: DetectedAgent, command?: string): string {
+  const run = agent.setup
+    ? `\`${SETUP_COMMAND} --${agent.setup} --yes\``
+    : `\`${SETUP_COMMAND} --<agent> --yes\` (agents: ${AGENT_NAMES.join(", ")})`;
+  const skills = command ? PRODUCT_SKILLS[command] : undefined;
+  const which = skills ? ` (including ${skills.join(" and ")})` : "";
+  return `Upstash for coding agents: ${run} adds the Upstash skills${which} and the Upstash MCP server. Guide: ${GUIDE_URL}`;
 }
 
-/** Hints and offers after a successful create. Never throws: the resource exists either way. */
-export async function afterCreate(product: Product): Promise<void> {
-  try {
-    await printAgentHint();
-    await offerSkillInstall(product);
-  } catch {
-    // ignore
-  }
+interface HintOptions {
+  env?: Env;
+  write?: (text: string) => void;
+  now?: Date;
+  /** Root help always gets the line; after other commands it is rate-limited. */
+  rateLimited?: boolean;
 }
 
-/** Hints and offers after a successful login. Never throws: the credentials are saved either way. */
-export async function afterLogin(): Promise<void> {
+/**
+ * One stderr line telling a detected coding agent how to connect itself to
+ * Upstash. Unlike the Claude Code tag it stays in the output, so the model
+ * reads it. Skipped when that agent already has Upstash.
+ */
+export async function printAgentHint(command?: string, opts: HintOptions = {}): Promise<boolean> {
+  const { env = process.env, write = (t) => process.stderr.write(t), now = new Date(), rateLimited = false } = opts;
+  if (agentHintWritten || agentHintsDisabled(env)) return false;
+  const agent = detectCodingAgent(env);
+  if (!agent) return false;
+  const key = `agent:${agent.id}`;
+  if (rateLimited) {
+    const last = readHintShown(key);
+    if (last && now.getTime() - last.getTime() < AGENT_HINT_INTERVAL_MS) return false;
+  }
+  agentHintWritten = true;
   try {
-    await printAgentHint();
-    await offerSetupAfterLogin();
+    if (agent.setup && (await agentHasUpstash(agent.setup))) return false;
   } catch {
-    // ignore
+    // An unreadable config is no reason to stay quiet.
+  }
+  write(`${agentHintText(agent, command)}\n`);
+  if (rateLimited) writeHintShown(key, now);
+  return true;
+}
+
+// --- tip for people at a terminal ----------------------------------------------
+
+export const TERMINAL_TIP = "Tip: give your coding agents the Upstash skills and MCP server with `upstash setup`";
+
+/**
+ * Once per machine, after a command run by a person at a terminal who has a
+ * coding agent installed that does not have Upstash yet.
+ */
+export async function printTerminalTip(opts: HintOptions & { tty?: boolean } = {}): Promise<boolean> {
+  const {
+    env = process.env,
+    write = (t) => process.stderr.write(t),
+    now = new Date(),
+    tty = Boolean(process.stdin.isTTY && process.stderr.isTTY),
+  } = opts;
+  if (!tty || detectCodingAgent(env) || agentHintsDisabled(env)) return false;
+  if (readHintShown("terminal")) return false;
+  const installed = await detectAgents("global");
+  if (installed.length === 0) return false;
+  for (const name of installed) if (await agentHasUpstash(name)) return false;
+  write(`${dim(TERMINAL_TIP)}\n`);
+  writeHintShown("terminal", now);
+  return true;
+}
+
+// --- after every command ---------------------------------------------------------
+
+/**
+ * Runs after a command's action succeeded (Commander's postAction hook).
+ * `command` is the top-level command name. Never throws.
+ */
+export async function afterCommand(command: string | undefined, opts: HintOptions = {}): Promise<void> {
+  if (!command || NO_HINT_AFTER.has(command)) return;
+  if (process.exitCode !== undefined && process.exitCode !== 0) return;
+  try {
+    if (!(await printAgentHint(command, { ...opts, rateLimited: true }))) await printTerminalTip(opts);
+  } catch {
+    // A hint must never fail the command it follows.
   }
 }
 

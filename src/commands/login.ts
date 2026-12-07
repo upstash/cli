@@ -3,7 +3,6 @@ import { createInterface } from "node:readline";
 import { writeConfig } from "../config.js";
 import { HttpError, request } from "../client.js";
 import { plainError } from "../output.js";
-import { afterLogin } from "../agent-hints.js";
 
 export function registerLogin(program: Command): void {
   program
@@ -32,7 +31,6 @@ export function registerLogin(program: Command): void {
 
       const path = writeConfig({ email, apiKey });
       console.log(`Credentials verified and saved to ${path}`);
-      await afterLogin();
     });
 }
 

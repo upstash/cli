@@ -2,22 +2,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PassThrough } from "node:stream";
 import {
+  AGENT_HINT_INTERVAL_MS,
   CLAUDE_CODE_HINT,
+  TERMINAL_TIP,
+  afterCommand,
   agentHintsDisabled,
   detectCodingAgent,
   emitClaudeCodeHint,
   isRootHelp,
-  offerSetupAfterLogin,
-  offerSkillInstall,
   printAgentHint,
+  printTerminalTip,
   resetAgentHints,
-  setSkillsRunner,
   topLevelCommand,
 } from "../../src/agent-hints.js";
-import { setPromptIO } from "../../src/setup/ui.js";
-import { deleteConfig, readSkillOffer, writeConfig, writeSkillOffer, writeTelemetryDisabled } from "../../src/config.js";
+import { deleteConfig, readHintShown, writeConfig, writeHintShown, writeTelemetryDisabled } from "../../src/config.js";
 
 const AGENT_VARS = [
   "CLAUDECODE",
@@ -53,7 +52,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  setPromptIO({});
+  process.exitCode = undefined;
   process.chdir(origCwd);
   for (const [k, v] of Object.entries(saved)) {
     if (v === undefined) delete process.env[k];
@@ -149,141 +148,135 @@ describe("Claude Code plugin hint", () => {
   });
 });
 
-describe("plain-text agent hint", () => {
-  it("names the detected agent's setup flag, once per process", async () => {
+describe("agent hint", () => {
+  it("states the agent's setup command and the command's skills, once per process", async () => {
     const out = capture();
-    await printAgentHint({ CODEX_CI: "1" }, out.write);
-    await printAgentHint({ CODEX_CI: "1" }, out.write);
+    await printAgentHint("vector", { env: { CODEX_CI: "1" }, write: out.write });
+    await printAgentHint("vector", { env: { CODEX_CI: "1" }, write: out.write });
     expect(out.lines).toHaveLength(1);
-    expect(out.lines[0]).toContain("`npx -y upstash@latest setup --codex --yes`");
-    expect(out.lines[0]).toContain("https://upstash.com/get-started.md");
-    expect(out.lines[0]!.trimEnd()).not.toContain("\n");
+    expect(out.lines[0]).toBe(
+      "Upstash for coding agents: `npx -y upstash@latest setup --codex --yes` adds the Upstash skills " +
+        "(including upstash-vector-js) and the Upstash MCP server. Guide: https://upstash.com/get-started.md\n",
+    );
   });
 
-  it("asks unknown agents to pick their flag", async () => {
+  it("gives no instructions to the agent", async () => {
     const out = capture();
-    await printAgentHint({ AGENT: "goose" }, out.write);
-    expect(out.lines[0]).toContain("setup --<agent> --yes");
+    await printAgentHint("redis", { env: { CLAUDECODE: "1" }, write: out.write });
+    expect(out.lines[0]).not.toMatch(/\bask\b|\bplease\b|\bshould\b|\bmust\b/i);
+  });
+
+  it("lists the flags for agents setup has no flag for", async () => {
+    const out = capture();
+    await printAgentHint(undefined, { env: { AGENT: "goose" }, write: out.write });
+    expect(out.lines[0]).toContain("setup --<agent> --yes` (agents: claude");
+    expect(out.lines[0]).not.toContain("including");
   });
 
   it("stays quiet without an agent, in CI, and when opted out", async () => {
     const out = capture();
-    await printAgentHint({}, out.write);
-    await printAgentHint({ CLAUDECODE: "1", CI: "1" }, out.write);
-    await printAgentHint({ CLAUDECODE: "1", UPSTASH_NO_AGENT_HINTS: "1" }, out.write);
+    await printAgentHint("redis", { env: {}, write: out.write });
+    await printAgentHint("redis", { env: { CLAUDECODE: "1", CI: "1" }, write: out.write });
+    await printAgentHint("redis", { env: { CLAUDECODE: "1", UPSTASH_NO_AGENT_HINTS: "1" }, write: out.write });
     expect(out.lines).toEqual([]);
   });
 
-  it("stays quiet when that agent is already connected", async () => {
+  it("stays quiet when the agent has the MCP server or an Upstash skill", async () => {
     writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { upstash: { type: "http", url: "x" } } }));
     const out = capture();
-    await printAgentHint({ CLAUDECODE: "1" }, out.write);
+    await printAgentHint("redis", { env: { CLAUDECODE: "1" }, write: out.write });
+    resetAgentHints();
+    mkdirSync(join(home, ".agents", "skills", "upstash-redis-js"), { recursive: true });
+    await printAgentHint("redis", { env: { CODEX_CI: "1" }, write: out.write });
     expect(out.lines).toEqual([]);
+  });
+
+  it("is rate-limited per agent after commands, but not on root help", async () => {
+    const out = capture();
+    const t0 = new Date("2026-12-01T00:00:00Z");
+    const env = { CURSOR_AGENT: "1" };
+    expect(await printAgentHint("redis", { env, write: out.write, now: t0, rateLimited: true })).toBe(true);
+    expect(readHintShown("agent:cursor")).toEqual(t0);
+    resetAgentHints();
+    const soon = new Date(t0.getTime() + AGENT_HINT_INTERVAL_MS - 1);
+    expect(await printAgentHint("redis", { env, write: out.write, now: soon, rateLimited: true })).toBe(false);
+    expect(await printAgentHint(undefined, { env, write: out.write, now: soon })).toBe(true);
+    resetAgentHints();
+    const later = new Date(t0.getTime() + AGENT_HINT_INTERVAL_MS);
+    expect(await printAgentHint("redis", { env, write: out.write, now: later, rateLimited: true })).toBe(true);
+    expect(out.lines).toHaveLength(3);
   });
 
   it("never writes to stdout", async () => {
     const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    await printAgentHint({ OPENCODE: "1" });
+    await printAgentHint("blob", { env: { OPENCODE: "1" } });
     expect(stderr).toHaveBeenCalledTimes(1);
     expect(stdout).not.toHaveBeenCalled();
     expect(log).not.toHaveBeenCalled();
   });
 });
 
-describe("offers", () => {
-  const ENTER = "\r";
-  const NO = "\x1b[B\r";
+describe("terminal tip", () => {
+  const tip = (env: Record<string, string> = {}, tty = true) => {
+    const out = capture();
+    return printTerminalTip({ env, tty, write: out.write }).then((shown) => ({ shown, lines: out.lines }));
+  };
 
-  /** Runs an offer against fake terminal streams, typing one answer. */
-  async function answer<T>(fn: () => Promise<T>, keys: string | undefined): Promise<{ screen: string }> {
-    const input = new PassThrough();
-    const output = new PassThrough();
-    let screen = "";
-    output.on("data", (d) => (screen += d.toString()));
-    setPromptIO({ input, output });
-    const done = fn();
-    if (keys !== undefined) {
-      await new Promise((r) => setTimeout(r, 30));
-      for (const key of keys.match(/\x1b\[.|./gs) ?? []) input.write(key);
-    }
-    await done;
-    return { screen };
-  }
-
-  const config = (): Record<string, any> =>
-    JSON.parse(readFileSync(join(home, "upstash-config", "config.json"), "utf8"));
-
-  it("offers the product skill once per machine and runs skills add on yes", async () => {
-    const runs: string[][] = [];
-    setSkillsRunner(async (args) => (runs.push(args), true));
-    const { screen } = await answer(() => offerSkillInstall("redis", {}), ENTER);
-    expect(screen).toContain("upstash-redis-js and upstash-ratelimit-js");
-    expect(runs).toEqual([
-      ["-y", "skills", "add", "upstash/skills", "--skill", "upstash-redis-js", "--skill", "upstash-ratelimit-js", "--yes"],
-    ]);
-    expect(config().skill_offers).toEqual({ redis: "accepted" });
-
-    const again = await answer(() => offerSkillInstall("redis", {}), undefined);
-    expect(again.screen).toBe("");
-    expect(runs).toHaveLength(1);
-  });
-
-  it("remembers a no without installing", async () => {
-    const runs: string[][] = [];
-    setSkillsRunner(async (args) => (runs.push(args), true));
-    await answer(() => offerSkillInstall("vector", {}), NO);
-    expect(runs).toEqual([]);
-    expect(config().skill_offers).toEqual({ vector: "declined" });
-  });
-
-  it("does not offer to agents, in CI, when opted out, or when Upstash is already connected", async () => {
-    const runs: string[][] = [];
-    setSkillsRunner(async (args) => (runs.push(args), true));
-    for (const env of [{ CURSOR_AGENT: "1" }, { CI: "1" }, { UPSTASH_NO_AGENT_HINTS: "1" }]) {
-      expect((await answer(() => offerSkillInstall("search", env), undefined)).screen).toBe("");
-    }
-    mkdirSync(join(home, ".cursor", "skills", "upstash"), { recursive: true });
-    writeFileSync(join(home, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { upstash: { url: "x" } } }));
-    expect((await answer(() => offerSkillInstall("blob", {}), undefined)).screen).toBe("");
-    expect(runs).toEqual([]);
-    expect(existsSync(join(home, "upstash-config", "config.json"))).toBe(false);
-  });
-
-  it("does not offer outside a terminal", async () => {
-    setSkillsRunner(async () => {
-      throw new Error("must not run");
-    });
-    await offerSkillInstall("redis", {});
-    expect(existsSync(join(home, "upstash-config", "config.json"))).toBe(false);
-  });
-
-  it("offers setup after login when agents are installed but none is connected", async () => {
+  it("shows once per machine when an agent is installed without Upstash", async () => {
     mkdirSync(join(home, ".cursor"));
-    const { screen } = await answer(() => offerSetupAfterLogin({}), NO);
-    expect(screen).toContain("Connect your coding agents to Upstash?");
-    expect(existsSync(join(home, ".cursor", "plugins"))).toBe(false);
+    const first = await tip();
+    expect(first.shown).toBe(true);
+    expect(first.lines[0]).toContain(TERMINAL_TIP);
+    expect((await tip()).shown).toBe(false);
   });
 
-  it("skips the login offer when an agent is connected, none is installed, or an agent runs it", async () => {
-    expect((await answer(() => offerSetupAfterLogin({}), undefined)).screen).toBe("");
+  it("stays quiet with no agent installed, outside a terminal, under an agent, in CI, or opted out", async () => {
+    expect((await tip()).shown).toBe(false);
     mkdirSync(join(home, ".cursor"));
-    expect((await answer(() => offerSetupAfterLogin({ CODEX_CI: "1" }), undefined)).screen).toBe("");
+    expect((await tip({}, false)).shown).toBe(false);
+    expect((await tip({ CODEX_CI: "1" })).shown).toBe(false);
+    expect((await tip({ CI: "1" })).shown).toBe(false);
+    expect((await tip({ UPSTASH_NO_AGENT_HINTS: "1" })).shown).toBe(false);
+    expect(readHintShown("terminal")).toBeUndefined();
+  });
+
+  it("stays quiet when an installed agent already has Upstash", async () => {
+    mkdirSync(join(home, ".cursor"));
     writeFileSync(join(home, ".cursor", "mcp.json"), JSON.stringify({ mcpServers: { upstash: { url: "x" } } }));
-    expect((await answer(() => offerSetupAfterLogin({}), undefined)).screen).toBe("");
+    expect((await tip()).shown).toBe(false);
   });
 });
 
-describe("skill offer answers in the config", () => {
+describe("afterCommand", () => {
+  it("prints the agent hint after ordinary commands", async () => {
+    const out = capture();
+    await afterCommand("team", { env: { GEMINI_CLI: "1" }, write: out.write });
+    expect(out.lines).toHaveLength(1);
+    expect(out.lines[0]).toContain("setup --gemini --yes");
+  });
+
+  it("skips setup, telemetry, help and failed commands", async () => {
+    const out = capture();
+    const env = { GEMINI_CLI: "1" };
+    for (const command of ["setup", "telemetry", "help", undefined]) await afterCommand(command, { env, write: out.write });
+    process.exitCode = 1;
+    await afterCommand("redis", { env, write: out.write });
+    expect(out.lines).toEqual([]);
+  });
+});
+
+describe("hint timestamps in the config", () => {
   it("survive login, telemetry changes and logout", () => {
-    writeSkillOffer("redis", "declined");
+    const at = new Date("2026-12-01T00:00:00Z");
+    writeHintShown("terminal", at);
     writeConfig({ email: "a@b.c", apiKey: "k" });
     writeTelemetryDisabled(true);
-    writeSkillOffer("blob", "accepted");
-    expect(readSkillOffer("redis")).toBe("declined");
+    writeHintShown("agent:codex", at);
     expect(deleteConfig()).toBe(true);
-    expect(readSkillOffer("redis")).toBe("declined");
-    expect(readSkillOffer("blob")).toBe("accepted");
+    expect(readHintShown("terminal")).toEqual(at);
+    expect(readHintShown("agent:codex")).toEqual(at);
+    expect(existsSync(join(home, "upstash-config", "config.json"))).toBe(true);
   });
 });

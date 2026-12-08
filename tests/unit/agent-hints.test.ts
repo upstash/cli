@@ -82,6 +82,13 @@ describe("detectCodingAgent", () => {
     expect(detectCodingAgent({ AI_AGENT: "Cursor" })).toEqual({ id: "cursor", setup: "cursor" });
   });
 
+  it("reads flag-style and versioned AGENT / AI_AGENT values", () => {
+    expect(detectCodingAgent({ AGENT: "1" })).toEqual({ id: "agent" });
+    expect(detectCodingAgent({ AGENT: "true" })).toEqual({ id: "agent" });
+    expect(detectCodingAgent({ AI_AGENT: "claude-code_2-1-333_harness" })).toEqual({ id: "claude", setup: "claude" });
+    expect(detectCodingAgent({ AI_AGENT: "codexify" })).toEqual({ id: "codexify" });
+  });
+
   it("ignores empty and false-y values", () => {
     expect(detectCodingAgent({})).toBeUndefined();
     expect(detectCodingAgent({ CLAUDECODE: "", AGENT: "0", AI_AGENT: "false" })).toBeUndefined();

@@ -44,8 +44,11 @@ export function detectCodingAgent(env: Env = process.env): DetectedAgent | undef
     const value = env[key];
     if (!isSet(value)) continue;
     const id = value!.trim().toLowerCase();
-    const setup = (AGENT_NAMES as string[]).includes(id) ? (id as AgentName) : undefined;
-    return setup ? { id, setup } : { id };
+    // Some agents set a flag rather than a name (OpenCode sets AGENT=1).
+    if (["1", "true", "yes"].includes(id)) return { id: "agent" };
+    // Names may carry a version, e.g. AI_AGENT=claude-code_2-1-333_harness.
+    const setup = AGENT_NAMES.find((name) => id === name || new RegExp(`^${name}[^a-z]`).test(id));
+    return setup ? { id: setup, setup } : { id };
   }
   return undefined;
 }

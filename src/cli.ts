@@ -14,7 +14,7 @@ import { registerTelemetry } from "./commands/telemetry.js";
 import { registerSetup } from "./commands/setup.js";
 import { handleError } from "./output.js";
 import { withDefaultCommand } from "./default-command.js";
-import { afterCommand, emitClaudeCodeHint, isRootHelp, printAgentHint, topLevelCommand } from "./agent-hints.js";
+import { afterCommand, isRootHelp, printAgentHint } from "./agent-hints.js";
 import dotenv from "dotenv";
 
 // Pre-scan argv for --env-path before Commander parses, so dotenv loads
@@ -66,6 +66,5 @@ registerBlob(program);
 const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const args = withDefaultCommand(process.argv.slice(2), interactive);
 // Every hint goes to stderr, so stdout and its JSON stay clean.
-emitClaudeCodeHint(topLevelCommand(args));
 if (isRootHelp(args, interactive)) await printAgentHint();
 program.parseAsync(args, { from: "user" }).catch(handleError);

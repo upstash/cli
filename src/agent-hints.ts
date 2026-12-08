@@ -55,34 +55,6 @@ export function agentHintsDisabled(env: Env = process.env): boolean {
   return isSet(env.CI) || isSet(env.UPSTASH_NO_AGENT_HINTS);
 }
 
-// --- Claude Code plugin hint -------------------------------------------------
-
-export const CLAUDE_CODE_HINT = '<claude-code-hint v="1" type="plugin" value="upstash@claude-plugins-official" />';
-
-/** Commands that do not get the hint: setup installs the plugin itself, telemetry is housekeeping. */
-const NO_CLAUDE_HINT = new Set(["setup", "telemetry"]);
-
-let claudeHintWritten = false;
-
-/**
- * Claude Code reads this tag from a CLI's output, strips it before the model
- * sees it, and may offer to install the named plugin. See
- * https://code.claude.com/docs/en/plugins/cli-hints. It has an effect only
- * once the plugin is listed in Claude Code's official marketplace
- * (`claude-plugins-official`); until then Claude Code drops it silently.
- */
-export function emitClaudeCodeHint(
-  command: string | undefined,
-  env: Env = process.env,
-  write: (text: string) => void = (t) => process.stderr.write(t),
-): void {
-  if (claudeHintWritten || agentHintsDisabled(env)) return;
-  if (!isSet(env.CLAUDECODE) && !isSet(env.CLAUDE_CODE_CHILD_SESSION)) return;
-  if (command && NO_CLAUDE_HINT.has(command)) return;
-  claudeHintWritten = true;
-  write(`${CLAUDE_CODE_HINT}\n`);
-}
-
 /** Global options that take a value; their value is not a command name. */
 const VALUE_OPTIONS = new Set(["--env-path", "--email", "--api-key"]);
 
@@ -158,7 +130,8 @@ export function agentHintText(agent: DetectedAgent): string {
   const run = agent.setup
     ? `\`${SETUP_COMMAND} --${agent.setup} --yes\``
     : `\`${SETUP_COMMAND} --<agent> --yes\` (agents: ${AGENT_NAMES.join(", ")})`;
-  return `Upstash skills and MCP server for coding agents: ${run}. Guide: ${GUIDE_URL}`;
+  const what = agent.setup === "claude" ? "Upstash plugin for Claude Code" : "Upstash skills and MCP server for coding agents";
+  return `${what}: ${run}. Guide: ${GUIDE_URL}`;
 }
 
 interface HintOptions {
@@ -171,8 +144,7 @@ interface HintOptions {
 
 /**
  * One stderr line telling a detected coding agent how to connect itself to
- * Upstash. Unlike the Claude Code tag it stays in the output, so the model
- * reads it. Skipped when that agent already has Upstash.
+ * Upstash. Skipped when that agent already has Upstash.
  */
 export async function printAgentHint(opts: HintOptions = {}): Promise<boolean> {
   const { env = process.env, write = (t) => process.stderr.write(t), now = new Date(), rateLimited = false } = opts;
@@ -238,6 +210,5 @@ export async function afterCommand(command: string | undefined, opts: HintOption
 
 /** Test hook: forget what this process already printed. */
 export function resetAgentHints(): void {
-  claudeHintWritten = false;
   agentHintWritten = false;
 }

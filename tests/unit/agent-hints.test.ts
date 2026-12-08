@@ -4,12 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AGENT_HINT_INTERVAL_MS,
-  CLAUDE_CODE_HINT,
   TERMINAL_TIP,
   afterCommand,
   agentHintsDisabled,
   detectCodingAgent,
-  emitClaudeCodeHint,
   isRootHelp,
   printAgentHint,
   printTerminalTip,
@@ -116,38 +114,6 @@ describe("argv helpers", () => {
   });
 });
 
-describe("Claude Code plugin hint", () => {
-  it("writes the exact tag once per process", () => {
-    const out = capture();
-    emitClaudeCodeHint("redis", { CLAUDECODE: "1" }, out.write);
-    emitClaudeCodeHint("redis", { CLAUDECODE: "1" }, out.write);
-    expect(out.lines).toEqual([`${CLAUDE_CODE_HINT}\n`]);
-    expect(CLAUDE_CODE_HINT).toBe('<claude-code-hint v="1" type="plugin" value="upstash@claude-plugins-official" />');
-  });
-
-  it("is written for child sessions and plain help too", () => {
-    const out = capture();
-    emitClaudeCodeHint(undefined, { CLAUDE_CODE_CHILD_SESSION: "1" }, out.write);
-    expect(out.lines).toHaveLength(1);
-  });
-
-  it("is skipped outside Claude Code and for setup and telemetry", () => {
-    const out = capture();
-    emitClaudeCodeHint("redis", {}, out.write);
-    emitClaudeCodeHint("setup", { CLAUDECODE: "1" }, out.write);
-    emitClaudeCodeHint("telemetry", { CLAUDECODE: "1" }, out.write);
-    expect(out.lines).toEqual([]);
-  });
-
-  it("defaults to stderr", () => {
-    const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    emitClaudeCodeHint("redis", { CLAUDECODE: "1" });
-    expect(stderr).toHaveBeenCalledWith(`${CLAUDE_CODE_HINT}\n`);
-    expect(stdout).not.toHaveBeenCalled();
-  });
-});
-
 describe("agent hint", () => {
   it("states the agent's setup command and the guide, once per process", async () => {
     const out = capture();
@@ -157,6 +123,14 @@ describe("agent hint", () => {
     expect(out.lines[0]).toBe(
       "Upstash skills and MCP server for coding agents: `npx -y upstash@latest setup --codex --yes`. " +
         "Guide: https://upstash.com/get-started.md\n",
+    );
+  });
+
+  it("names the plugin under Claude Code", async () => {
+    const out = capture();
+    await printAgentHint({ env: { CLAUDECODE: "1" }, write: out.write });
+    expect(out.lines[0]).toBe(
+      "Upstash plugin for Claude Code: `npx -y upstash@latest setup --claude --yes`. Guide: https://upstash.com/get-started.md\n",
     );
   });
 

@@ -110,7 +110,7 @@ export function isRootHelp(args: string[], interactive: boolean): boolean {
 
 // --- which skills a command is about -----------------------------------------
 
-/** Skill folders in https://github.com/upstash/skills/tree/main/skills, per top-level command. */
+/** Skill folders in https://github.com/upstash/skills/tree/main/skills that mean an agent already has Upstash. */
 export const PRODUCT_SKILLS: Record<string, string[]> = {
   redis: ["upstash-redis-js", "upstash-ratelimit-js"],
   vector: ["upstash-vector-js"],
@@ -154,13 +154,11 @@ let agentHintWritten = false;
  * gives the agent no instructions ("ask the user", "run this"): agents rightly
  * treat imperative text in tool output as a prompt-injection risk.
  */
-export function agentHintText(agent: DetectedAgent, command?: string): string {
+export function agentHintText(agent: DetectedAgent): string {
   const run = agent.setup
     ? `\`${SETUP_COMMAND} --${agent.setup} --yes\``
     : `\`${SETUP_COMMAND} --<agent> --yes\` (agents: ${AGENT_NAMES.join(", ")})`;
-  const skills = command ? PRODUCT_SKILLS[command] : undefined;
-  const which = skills ? ` (including ${skills.join(" and ")})` : "";
-  return `Upstash for coding agents: ${run} adds the Upstash skills${which} and the Upstash MCP server. Guide: ${GUIDE_URL}`;
+  return `Upstash skills and MCP server for coding agents: ${run}. Guide: ${GUIDE_URL}`;
 }
 
 interface HintOptions {
@@ -176,7 +174,7 @@ interface HintOptions {
  * Upstash. Unlike the Claude Code tag it stays in the output, so the model
  * reads it. Skipped when that agent already has Upstash.
  */
-export async function printAgentHint(command?: string, opts: HintOptions = {}): Promise<boolean> {
+export async function printAgentHint(opts: HintOptions = {}): Promise<boolean> {
   const { env = process.env, write = (t) => process.stderr.write(t), now = new Date(), rateLimited = false } = opts;
   if (agentHintWritten || agentHintsDisabled(env)) return false;
   const agent = detectCodingAgent(env);
@@ -192,7 +190,7 @@ export async function printAgentHint(command?: string, opts: HintOptions = {}): 
   } catch {
     // An unreadable config is no reason to stay quiet.
   }
-  write(`${agentHintText(agent, command)}\n`);
+  write(`${agentHintText(agent)}\n`);
   if (rateLimited) writeHintShown(key, now);
   return true;
 }
@@ -232,7 +230,7 @@ export async function afterCommand(command: string | undefined, opts: HintOption
   if (!command || NO_HINT_AFTER.has(command)) return;
   if (process.exitCode !== undefined && process.exitCode !== 0) return;
   try {
-    if (!(await printAgentHint(command, { ...opts, rateLimited: true }))) await printTerminalTip(opts);
+    if (!(await printAgentHint({ ...opts, rateLimited: true }))) await printTerminalTip(opts);
   } catch {
     // A hint must never fail the command it follows.
   }

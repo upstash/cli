@@ -149,45 +149,44 @@ describe("Claude Code plugin hint", () => {
 });
 
 describe("agent hint", () => {
-  it("states the agent's setup command and the command's skills, once per process", async () => {
+  it("states the agent's setup command and the guide, once per process", async () => {
     const out = capture();
-    await printAgentHint("vector", { env: { CODEX_CI: "1" }, write: out.write });
-    await printAgentHint("vector", { env: { CODEX_CI: "1" }, write: out.write });
+    await printAgentHint({ env: { CODEX_CI: "1" }, write: out.write });
+    await printAgentHint({ env: { CODEX_CI: "1" }, write: out.write });
     expect(out.lines).toHaveLength(1);
     expect(out.lines[0]).toBe(
-      "Upstash for coding agents: `npx -y upstash@latest setup --codex --yes` adds the Upstash skills " +
-        "(including upstash-vector-js) and the Upstash MCP server. Guide: https://upstash.com/get-started.md\n",
+      "Upstash skills and MCP server for coding agents: `npx -y upstash@latest setup --codex --yes`. " +
+        "Guide: https://upstash.com/get-started.md\n",
     );
   });
 
   it("gives no instructions to the agent", async () => {
     const out = capture();
-    await printAgentHint("redis", { env: { CLAUDECODE: "1" }, write: out.write });
+    await printAgentHint({ env: { CLAUDECODE: "1" }, write: out.write });
     expect(out.lines[0]).not.toMatch(/\bask\b|\bplease\b|\bshould\b|\bmust\b/i);
   });
 
   it("lists the flags for agents setup has no flag for", async () => {
     const out = capture();
-    await printAgentHint(undefined, { env: { AGENT: "goose" }, write: out.write });
+    await printAgentHint({ env: { AGENT: "goose" }, write: out.write });
     expect(out.lines[0]).toContain("setup --<agent> --yes` (agents: claude");
-    expect(out.lines[0]).not.toContain("including");
   });
 
   it("stays quiet without an agent, in CI, and when opted out", async () => {
     const out = capture();
-    await printAgentHint("redis", { env: {}, write: out.write });
-    await printAgentHint("redis", { env: { CLAUDECODE: "1", CI: "1" }, write: out.write });
-    await printAgentHint("redis", { env: { CLAUDECODE: "1", UPSTASH_NO_AGENT_HINTS: "1" }, write: out.write });
+    await printAgentHint({ env: {}, write: out.write });
+    await printAgentHint({ env: { CLAUDECODE: "1", CI: "1" }, write: out.write });
+    await printAgentHint({ env: { CLAUDECODE: "1", UPSTASH_NO_AGENT_HINTS: "1" }, write: out.write });
     expect(out.lines).toEqual([]);
   });
 
   it("stays quiet when the agent has the MCP server or an Upstash skill", async () => {
     writeFileSync(join(home, ".claude.json"), JSON.stringify({ mcpServers: { upstash: { type: "http", url: "x" } } }));
     const out = capture();
-    await printAgentHint("redis", { env: { CLAUDECODE: "1" }, write: out.write });
+    await printAgentHint({ env: { CLAUDECODE: "1" }, write: out.write });
     resetAgentHints();
     mkdirSync(join(home, ".agents", "skills", "upstash-redis-js"), { recursive: true });
-    await printAgentHint("redis", { env: { CODEX_CI: "1" }, write: out.write });
+    await printAgentHint({ env: { CODEX_CI: "1" }, write: out.write });
     expect(out.lines).toEqual([]);
   });
 
@@ -195,15 +194,15 @@ describe("agent hint", () => {
     const out = capture();
     const t0 = new Date("2026-12-01T00:00:00Z");
     const env = { CURSOR_AGENT: "1" };
-    expect(await printAgentHint("redis", { env, write: out.write, now: t0, rateLimited: true })).toBe(true);
+    expect(await printAgentHint({ env, write: out.write, now: t0, rateLimited: true })).toBe(true);
     expect(readHintShown("agent:cursor")).toEqual(t0);
     resetAgentHints();
     const soon = new Date(t0.getTime() + AGENT_HINT_INTERVAL_MS - 1);
-    expect(await printAgentHint("redis", { env, write: out.write, now: soon, rateLimited: true })).toBe(false);
-    expect(await printAgentHint(undefined, { env, write: out.write, now: soon })).toBe(true);
+    expect(await printAgentHint({ env, write: out.write, now: soon, rateLimited: true })).toBe(false);
+    expect(await printAgentHint({ env, write: out.write, now: soon })).toBe(true);
     resetAgentHints();
     const later = new Date(t0.getTime() + AGENT_HINT_INTERVAL_MS);
-    expect(await printAgentHint("redis", { env, write: out.write, now: later, rateLimited: true })).toBe(true);
+    expect(await printAgentHint({ env, write: out.write, now: later, rateLimited: true })).toBe(true);
     expect(out.lines).toHaveLength(3);
   });
 
@@ -211,7 +210,7 @@ describe("agent hint", () => {
     const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    await printAgentHint("blob", { env: { OPENCODE: "1" } });
+    await printAgentHint({ env: { OPENCODE: "1" } });
     expect(stderr).toHaveBeenCalledTimes(1);
     expect(stdout).not.toHaveBeenCalled();
     expect(log).not.toHaveBeenCalled();

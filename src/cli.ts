@@ -16,7 +16,7 @@ import { registerSetup } from "./commands/setup.js";
 import { handleError } from "./output.js";
 import { withDefaultCommand } from "./default-command.js";
 import { afterCommand, isRootHelp, printAgentHint } from "./agent-hints.js";
-import { afterCreate } from "./agent-skills.js";
+import { addNoSkillsOption, afterCreate } from "./agent-skills.js";
 import dotenv from "dotenv";
 
 // Pre-scan argv for --env-path before Commander parses, so dotenv loads
@@ -48,14 +48,15 @@ program
     "\nConnect your coding agents to Upstash: upstash setup\n" +
       "Set UPSTASH_NO_AGENT_HINTS=1 to turn off the coding-agent hints.\n" +
       "Creating a Redis, Vector, Search or Blob resource also installs its agent skill into the\n" +
-      "current project (.agents/skills and the folders of the agents in use); set UPSTASH_NO_SKILLS=1 to skip it.",
+      "current project (.agents/skills, linked into .claude/skills); skip it with --no-skills or UPSTASH_NO_SKILLS=1.",
   )
   .hook("postAction", async (_program, action) => {
     let top: Command = action;
     while (top.parent && top.parent !== program) top = top.parent;
-    await afterCommand(top.name());
     // After `<product> create`, install that product's agent skill into the project.
-    await afterCreate(top.name(), action === top ? undefined : action.name());
+    // Its line carries the agent hint, so the separate hint is skipped then.
+    if (await afterCreate(top.name(), action === top ? undefined : action)) return;
+    await afterCommand(top.name());
   });
 
 registerLogin(program);
@@ -69,6 +70,7 @@ registerVector(program);
 registerSearch(program);
 registerQStash(program);
 registerBlob(program);
+addNoSkillsOption(program);
 
 const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const args = withDefaultCommand(process.argv.slice(2), interactive);

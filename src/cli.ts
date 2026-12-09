@@ -47,15 +47,15 @@ program
     "after",
     "\nConnect your coding agents to Upstash: upstash setup\n" +
       "Set UPSTASH_NO_AGENT_HINTS=1 to turn off the coding-agent hints.\n" +
-      "Creating a Redis, Vector, Search or Blob resource also installs its agent skill into the\n" +
-      "current project (.agents/skills, linked into .claude/skills); skip it with --no-skills or UPSTASH_NO_SKILLS=1.",
+      "Creating a Redis, Vector, Search or Blob resource (or running start-redis) also installs its agent\n" +
+      "skills into the current project (.agents/skills, linked into .claude/skills); skip it with --no-skills or UPSTASH_NO_SKILLS=1.",
   )
   .hook("postAction", async (_program, action) => {
     let top: Command = action;
     while (top.parent && top.parent !== program) top = top.parent;
-    // After `<product> create`, install that product's agent skill into the project.
+    // After a create command, install that product's agent skills into the project.
     // Its line carries the agent hint, so the separate hint is skipped then.
-    if (await afterCreate(top.name(), action === top ? undefined : action)) return;
+    if (await afterCreate(action)) return;
     await afterCommand(top.name());
   });
 

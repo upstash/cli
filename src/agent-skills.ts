@@ -8,7 +8,7 @@ import { fetchSkillsRepo, subtree, writeTree, type RepoFiles } from "./setup/rep
 import { detectCodingAgent, takeAgentHint } from "./agent-hints.js";
 
 /**
- * After a command creates a resource, installs that product's skill from
+ * After a command creates a resource, installs that product's skills from
  * https://github.com/upstash/skills into the current project, the way
  * `vercel integration add` installs a Marketplace product's agent skills with
  * `npx skills add <repo> --skill <name> --yes`: one copy in `.agents/skills`
@@ -17,16 +17,17 @@ import { detectCodingAgent, takeAgentHint } from "./agent-hints.js";
  * never fails the command.
  */
 
-/** The skill installed after `<product> create`. */
-export const CREATE_SKILLS: Record<string, string> = {
-  redis: "upstash-redis-js",
-  vector: "upstash-vector-js",
-  search: "upstash-search-js",
-  blob: "upstash-blob-js",
-};
+const REDIS_SKILLS = ["upstash-redis-js", "redis-best-practices"];
 
-/** Subcommands that create a resource (`blob mb` is `blob create` under its S3 name). */
-const CREATE_COMMANDS = ["create", "mb"];
+/** The skills installed after each command, keyed by its path (`blob mb` is `blob create` under its S3 name). */
+export const COMMAND_SKILLS: Record<string, string[]> = {
+  "redis create": REDIS_SKILLS,
+  "start-redis": ["upstash-redis-start", ...REDIS_SKILLS],
+  "vector create": ["upstash-vector-js"],
+  "search create": ["upstash-search-js"],
+  "blob create": ["upstash-blob-js"],
+  "blob mb": ["upstash-blob-js"],
+};
 
 /**
  * The project skill folder most agents read (Codex, Cursor, Gemini CLI,
@@ -59,22 +60,33 @@ export function skillInstallDisabled(env: Env = process.env): boolean {
   return isSet(env.CI) || isSet(env.UPSTASH_NO_SKILLS);
 }
 
-/** The skill to install after `upstash <product> <subcommand>`, if that command creates something. */
-export function skillForCommand(product: string | undefined, subcommand: string | undefined): string | undefined {
-  if (!product || !subcommand || !CREATE_COMMANDS.includes(subcommand)) return undefined;
-  return CREATE_SKILLS[product];
+/** A command's path below the program, such as `redis create`. */
+export function commandPath(command: Command): string {
+  const names: string[] = [];
+  for (let c: Command | null = command; c?.parent; c = c.parent) names.unshift(c.name());
+  return names.join(" ");
 }
 
-/** Adds `--no-skills` to every command that installs a skill. */
+/** The skills to install after `upstash <path>`; empty for commands that create nothing. */
+export function skillsForCommand(path: string): string[] {
+  return COMMAND_SKILLS[path] ?? [];
+}
+
+/** Adds `--no-skills` to every command that installs skills. */
 export function addNoSkillsOption(program: Command): void {
-  for (const product of program.commands) {
-    if (!CREATE_SKILLS[product.name()]) continue;
-    for (const sub of product.commands) {
-      if (CREATE_COMMANDS.includes(sub.name())) {
-        sub.option("--no-skills", `Do not install the ${CREATE_SKILLS[product.name()]} agent skill into this project`);
-      }
+  const visit = (command: Command): void => {
+    const skills = skillsForCommand(commandPath(command));
+    if (skills.length > 0) {
+      command.option("--no-skills", `Do not install the ${list(skills)} agent skill${skills.length > 1 ? "s" : ""} into this project`);
     }
-  }
+    command.commands.forEach(visit);
+  };
+  program.commands.forEach(visit);
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function list(items: string[]): string {
+  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -160,8 +172,9 @@ export interface SkillInstallOptions {
 }
 
 export interface SkillInstallResult {
-  skill: string;
-  /** Folders that now have the skill, relative to the project. */
+  /** Skills that were installed or linked. */
+  skills: string[];
+  /** Folders that now have them, relative to the project. */
   installed: string[];
   error?: string;
 }
@@ -169,56 +182,60 @@ export interface SkillInstallResult {
 const rel = (path: string): string => relative(process.cwd(), dirname(path)) || ".";
 
 /**
- * Installs `skill` into the project and reports it in one stderr line, with
- * the agent hint from `agent-hints` added when one is due. Returns undefined
- * when there was nothing to do.
+ * Installs `skills` into the project and reports them in one stderr line,
+ * with the agent hint from `agent-hints` added when one is due. Returns
+ * undefined when there was nothing to do.
  */
-export async function installSkill(skill: string, opts: SkillInstallOptions = {}): Promise<SkillInstallResult | undefined> {
+export async function installSkills(skills: string[], opts: SkillInstallOptions = {}): Promise<SkillInstallResult | undefined> {
   const {
     env = process.env,
     write = (t) => process.stderr.write(t),
     fetchRepo = fetchSkillsRepo,
     timeoutMs = DOWNLOAD_TIMEOUT_MS,
   } = opts;
-  if (skillInstallDisabled(env)) return undefined;
-  const plan = await planSkill(skill, env);
-  if (!plan.copy && plan.links.length === 0) return undefined;
+  if (skills.length === 0 || skillInstallDisabled(env)) return undefined;
+  const plans: [string, SkillPlan][] = [];
+  for (const skill of skills) {
+    const plan = await planSkill(skill, env);
+    if (plan.copy || plan.links.length > 0) plans.push([skill, plan]);
+  }
+  if (plans.length === 0) return undefined;
+  const names = plans.map(([skill]) => skill);
 
-  const shared = join(process.cwd(), SHARED_SKILL_DIR, skill);
   try {
-    if (plan.copy) {
-      const files = subtree(await withTimeout(fetchRepo(), timeoutMs), `skills/${skill}`);
-      await writeTree(files, plan.copy);
+    let repo: RepoFiles | undefined;
+    for (const [skill, plan] of plans) {
+      if (plan.copy) {
+        repo ??= await withTimeout(fetchRepo(), timeoutMs);
+        await writeTree(subtree(repo, `skills/${skill}`), plan.copy);
+      }
+      for (const link of plan.links) await linkSkill(join(process.cwd(), SHARED_SKILL_DIR, skill), link);
     }
-    for (const link of plan.links) await linkSkill(shared, link);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
-    write(`Could not install the ${skill} agent skill (${reason}). It can be installed with: npx skills add upstash/skills --skill ${skill}\n`);
-    return { skill, installed: [], error: reason };
+    const flags = names.map((n) => `--skill ${n}`).join(" ");
+    write(`Could not install the ${list(names)} agent skill${names.length > 1 ? "s" : ""} (${reason}). Install with: npx skills add upstash/skills ${flags}\n`);
+    return { skills: names, installed: [], error: reason };
   }
 
-  const installed = [...(plan.copy ? [plan.copy] : []), ...plan.links].map(rel);
+  const installed = [...new Set(plans.flatMap(([, p]) => [...(p.copy ? [p.copy] : []), ...p.links]).map(rel))];
   const hint = await takeAgentHint({ env, now: opts.now, rateLimited: true }).catch(() => undefined);
-  write(`Installed the ${skill} agent skill in ${installed.join(" and ")} (skip with ${OPT_OUT}).${hint ? ` ${hint}` : ""}\n`);
-  return { skill, installed };
+  const noun = names.length > 1 ? "agent skills" : "agent skill";
+  write(`Installed the ${list(names)} ${noun} in ${list(installed)} (skip with ${OPT_OUT}).${hint ? ` ${hint}` : ""}\n`);
+  return { skills: names, installed };
 }
 
 /**
  * Runs after a command's action succeeded (Commander's postAction hook).
- * Returns true when it installed the skill and printed its line (which carries
- * the agent hint), so the caller skips the separate hint.
- * Never throws.
+ * Returns true when it installed skills and printed its line (which carries
+ * the agent hint), so the caller skips the separate hint. Never throws.
  */
-export async function afterCreate(
-  product: string | undefined,
-  subcommand: Command | undefined,
-  opts: SkillInstallOptions = {},
-): Promise<boolean> {
+export async function afterCreate(command: Command, opts: SkillInstallOptions = {}): Promise<boolean> {
   if (process.exitCode !== undefined && process.exitCode !== 0) return false;
-  const skill = skillForCommand(product, subcommand?.name());
-  if (!skill || subcommand?.opts().skills === false) return false;
+  const skills = skillsForCommand(commandPath(command));
+  if (skills.length === 0 || command.opts().skills === false) return false;
   try {
-    const res = await installSkill(skill, opts);
+    const res = await installSkills(skills, opts);
     // After a failed install the separate hint still runs.
     return res !== undefined && res.error === undefined;
   } catch {

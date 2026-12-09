@@ -17,10 +17,11 @@ import { Command } from "commander";
 import {
   addNoSkillsOption,
   afterCreate,
-  installSkill,
+  commandPath,
+  installSkills,
   planSkill,
-  skillForCommand,
   skillInstallDisabled,
+  skillsForCommand,
 } from "../../src/agent-skills.js";
 import { printAgentHint, resetAgentHints } from "../../src/agent-hints.js";
 import type { RepoFiles } from "../../src/setup/repo.js";
@@ -63,6 +64,8 @@ function repo(): RepoFiles {
     ["skills/upstash-redis-js/SKILL.md", Buffer.from("---\nname: upstash-redis-js\n---\nredis")],
     ["skills/upstash-redis-js/references/cache.md", Buffer.from("cache")],
     ["skills/upstash-vector-js/SKILL.md", Buffer.from("vector")],
+    ["skills/redis-best-practices/SKILL.md", Buffer.from("practices")],
+    ["skills/upstash-redis-start/SKILL.md", Buffer.from("start")],
   ]);
 }
 
@@ -101,21 +104,28 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-describe("skillForCommand", () => {
-  it("maps create commands to the product skill", () => {
-    expect(skillForCommand("redis", "create")).toBe("upstash-redis-js");
-    expect(skillForCommand("vector", "create")).toBe("upstash-vector-js");
-    expect(skillForCommand("search", "create")).toBe("upstash-search-js");
-    expect(skillForCommand("blob", "create")).toBe("upstash-blob-js");
-    expect(skillForCommand("blob", "mb")).toBe("upstash-blob-js");
+describe("skillsForCommand", () => {
+  it("maps create commands to the product skills", () => {
+    expect(skillsForCommand("redis create")).toEqual(["upstash-redis-js", "redis-best-practices"]);
+    expect(skillsForCommand("start-redis")).toEqual(["upstash-redis-start", "upstash-redis-js", "redis-best-practices"]);
+    expect(skillsForCommand("vector create")).toEqual(["upstash-vector-js"]);
+    expect(skillsForCommand("search create")).toEqual(["upstash-search-js"]);
+    expect(skillsForCommand("blob create")).toEqual(["upstash-blob-js"]);
+    expect(skillsForCommand("blob mb")).toEqual(["upstash-blob-js"]);
   });
 
   it("ignores other commands", () => {
-    expect(skillForCommand("redis", "list")).toBeUndefined();
-    expect(skillForCommand("redis", "create-branch")).toBeUndefined();
-    expect(skillForCommand("team", "create")).toBeUndefined();
-    expect(skillForCommand("qstash", "get")).toBeUndefined();
-    expect(skillForCommand("redis", undefined)).toBeUndefined();
+    for (const path of ["redis list", "redis create-branch", "team create", "qstash get", "redis", "setup"]) {
+      expect(skillsForCommand(path)).toEqual([]);
+    }
+  });
+
+  it("names a command by its path below the program", () => {
+    const program = new Command("upstash");
+    const create = program.command("redis").command("create");
+    const start = program.command("start-redis");
+    expect(commandPath(create)).toBe("redis create");
+    expect(commandPath(start)).toBe("start-redis");
   });
 });
 
@@ -129,21 +139,25 @@ describe("skillInstallDisabled", () => {
 });
 
 describe("addNoSkillsOption", () => {
-  it("adds --no-skills to the create commands only", () => {
-    const program = new Command();
+  it("adds --no-skills to the commands that install skills only", () => {
+    const program = new Command("upstash");
     for (const name of ["redis", "vector", "search", "blob", "team"]) {
       const cmd = program.command(name);
       cmd.command("create");
       cmd.command("list");
       if (name === "blob") cmd.command("mb");
     }
+    program.command("start-redis");
+    program.command("setup");
     addNoSkillsOption(program);
-    const has = (p: string, s: string) =>
-      program.commands.find((c) => c.name() === p)!.commands.find((c) => c.name() === s)!.options.some((o) => o.long === "--no-skills");
+    const find = (...names: string[]) => names.reduce((c, n) => c.commands.find((x) => x.name() === n)!, program);
+    const has = (...names: string[]) => find(...names).options.some((o) => o.long === "--no-skills");
     for (const p of ["redis", "vector", "search", "blob"]) expect(has(p, "create")).toBe(true);
     expect(has("blob", "mb")).toBe(true);
+    expect(has("start-redis")).toBe(true);
     expect(has("redis", "list")).toBe(false);
     expect(has("team", "create")).toBe(false);
+    expect(has("setup")).toBe(false);
   });
 });
 
@@ -182,11 +196,11 @@ describe("planSkill", () => {
   });
 });
 
-describe("installSkill", () => {
+describe("installSkills", () => {
   it("writes one copy and links it for Claude Code, with the hint on the same line", async () => {
     const out = capture();
-    const res = await installSkill("upstash-redis-js", { env: { CLAUDECODE: "1" }, write: out.write, fetchRepo: async () => repo() });
-    expect(res?.installed).toEqual([".agents/skills", ".claude/skills"]);
+    const res = await installSkills(["upstash-redis-js"], { env: { CLAUDECODE: "1" }, write: out.write, fetchRepo: async () => repo() });
+    expect(res).toEqual({ skills: ["upstash-redis-js"], installed: [".agents/skills", ".claude/skills"] });
     expect(readFileSync(join(shared(), "SKILL.md"), "utf8")).toContain("redis");
     expect(readFileSync(join(shared(), "references", "cache.md"), "utf8")).toBe("cache");
     expect(existsSync(shared("upstash-vector-js"))).toBe(false);
@@ -198,12 +212,12 @@ describe("installSkill", () => {
 
   it("leaves the hint out without an agent, when hints are off, or when it was just shown", async () => {
     const out = capture();
-    await installSkill("upstash-redis-js", { env: {}, write: out.write, fetchRepo: async () => repo() });
+    await installSkills(["upstash-redis-js"], { env: {}, write: out.write, fetchRepo: async () => repo() });
     expect(out.lines).toEqual([`${LINE} .agents/skills ${OPT_OUT}\n`]);
 
     rmSync(join(project, ".agents"), { recursive: true });
     out.lines.length = 0;
-    await installSkill("upstash-redis-js", {
+    await installSkills(["upstash-redis-js"], {
       env: { CLAUDECODE: "1", UPSTASH_NO_AGENT_HINTS: "1" },
       write: out.write,
       fetchRepo: async () => repo(),
@@ -216,22 +230,60 @@ describe("installSkill", () => {
     resetAgentHints();
     await printAgentHint({ env: { CLAUDECODE: "1" }, write: () => {}, rateLimited: true });
     resetAgentHints();
-    await installSkill("upstash-redis-js", { env: { CLAUDECODE: "1" }, write: out.write, fetchRepo: async () => repo() });
+    await installSkills(["upstash-redis-js"], { env: { CLAUDECODE: "1" }, write: out.write, fetchRepo: async () => repo() });
     expect(out.lines).toEqual([`${LINE} .agents/skills and .claude/skills ${OPT_OUT}\n`]);
+  });
+
+  it("installs several skills from one download, in one line", async () => {
+    const fetchRepo = vi.fn(async () => repo());
+    const out = capture();
+    mkdirSync(shared("upstash-redis-js"), { recursive: true });
+    const res = await installSkills(["upstash-redis-start", "upstash-redis-js", "redis-best-practices"], {
+      env: { CLAUDECODE: "1", UPSTASH_NO_AGENT_HINTS: "1" },
+      write: out.write,
+      fetchRepo,
+    });
+    expect(fetchRepo).toHaveBeenCalledTimes(1);
+    expect(res?.skills).toEqual(["upstash-redis-start", "upstash-redis-js", "redis-best-practices"]);
+    expect(readFileSync(join(claude("redis-best-practices"), "SKILL.md"), "utf8")).toBe("practices");
+    expect(readFileSync(join(shared("upstash-redis-start"), "SKILL.md"), "utf8")).toBe("start");
+    expect(lstatSync(claude("upstash-redis-js")).isSymbolicLink()).toBe(true);
+    expect(out.lines).toEqual([
+      `Installed the upstash-redis-start, upstash-redis-js and redis-best-practices agent skills in .agents/skills and .claude/skills ${OPT_OUT}\n`,
+    ]);
+  });
+
+  it("names only the skills it installed", async () => {
+    mkdirSync(shared("upstash-redis-js"), { recursive: true });
+    const out = capture();
+    await installSkills(["upstash-redis-js", "redis-best-practices"], { env: {}, write: out.write, fetchRepo: async () => repo() });
+    expect(out.lines).toEqual([`Installed the redis-best-practices agent skill in .agents/skills ${OPT_OUT}\n`]);
+  });
+
+  it("gives the manual command for every skill when the download fails", async () => {
+    const out = capture();
+    await installSkills(["upstash-redis-js", "redis-best-practices"], {
+      env: {},
+      write: out.write,
+      fetchRepo: async () => {
+        throw new Error("offline");
+      },
+    });
+    expect(out.lines[0]).toContain("npx skills add upstash/skills --skill upstash-redis-js --skill redis-best-practices");
   });
 
   it("replaces a dangling link", async () => {
     mkdirSync(join(project, ".claude", "skills"), { recursive: true });
     symlinkSync(join(project, "gone"), claude());
-    await installSkill("upstash-redis-js", { env: { CLAUDECODE: "1" }, write: () => {}, fetchRepo: async () => repo() });
+    await installSkills(["upstash-redis-js"], { env: { CLAUDECODE: "1" }, write: () => {}, fetchRepo: async () => repo() });
     expect(readFileSync(join(claude(), "SKILL.md"), "utf8")).toContain("redis");
   });
 
   it("does nothing the second time", async () => {
     const fetchRepo = vi.fn(async () => repo());
     const out = capture();
-    await installSkill("upstash-redis-js", { env: { CLAUDECODE: "1" }, write: out.write, fetchRepo });
-    const again = await installSkill("upstash-redis-js", { env: { CLAUDECODE: "1" }, write: out.write, fetchRepo });
+    await installSkills(["upstash-redis-js"], { env: { CLAUDECODE: "1" }, write: out.write, fetchRepo });
+    const again = await installSkills(["upstash-redis-js"], { env: { CLAUDECODE: "1" }, write: out.write, fetchRepo });
     expect(again).toBeUndefined();
     expect(fetchRepo).toHaveBeenCalledTimes(1);
     expect(out.lines).toHaveLength(1);
@@ -241,7 +293,7 @@ describe("installSkill", () => {
     const fetchRepo = vi.fn(async () => repo());
     const out = capture();
     for (const env of [{ CI: "1" }, { UPSTASH_NO_SKILLS: "1" }]) {
-      expect(await installSkill("upstash-redis-js", { env, write: out.write, fetchRepo })).toBeUndefined();
+      expect(await installSkills(["upstash-redis-js"], { env, write: out.write, fetchRepo })).toBeUndefined();
     }
     expect(fetchRepo).not.toHaveBeenCalled();
     expect(out.lines).toEqual([]);
@@ -250,7 +302,7 @@ describe("installSkill", () => {
 
   it("reports a failed download without throwing", async () => {
     const out = capture();
-    const res = await installSkill("upstash-redis-js", {
+    const res = await installSkills(["upstash-redis-js"], {
       env: {},
       write: out.write,
       fetchRepo: async () => {
@@ -258,13 +310,13 @@ describe("installSkill", () => {
       },
     });
     expect(res?.error).toContain("503");
-    expect(out.lines[0]).toContain("Could not install the upstash-redis-js agent skill");
+    expect(out.lines[0]).toContain("Could not install the upstash-redis-js agent skill (");
     expect(out.lines[0]).toContain("npx skills add upstash/skills --skill upstash-redis-js");
     expect(existsSync(shared())).toBe(false);
   });
 
   it("gives up on a slow download", async () => {
-    const res = await installSkill("upstash-redis-js", {
+    const res = await installSkills(["upstash-redis-js"], {
       env: {},
       write: () => {},
       fetchRepo: () => new Promise(() => {}),
@@ -275,42 +327,61 @@ describe("installSkill", () => {
 });
 
 describe("afterCreate", () => {
-  const create = (args: string[] = []) => {
-    const cmd = new Command("create").option("--no-skills");
-    cmd.parse(args, { from: "user" });
-    return cmd;
+  const program = () => {
+    const p = new Command("upstash");
+    const redis = p.command("redis");
+    redis.command("create");
+    redis.command("list");
+    p.command("vector").command("create");
+    p.command("start-redis");
+    addNoSkillsOption(p);
+    return p;
+  };
+  const cmd = (p: Command, path: string, args: string[] = []) => {
+    const c = path.split(" ").reduce((acc, n) => acc.commands.find((x) => x.name() === n)!, p);
+    c.parseOptions(args);
+    return c;
   };
 
   it("installs after a create command, leaves stdout alone and takes over the hint", async () => {
     const stdout = vi.spyOn(process.stdout, "write");
     const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-    expect(await afterCreate("vector", create(), { env: {}, fetchRepo: async () => repo() })).toBe(true);
+    expect(await afterCreate(cmd(program(), "vector create"), { env: {}, fetchRepo: async () => repo() })).toBe(true);
     expect(existsSync(join(shared("upstash-vector-js"), "SKILL.md"))).toBe(true);
     expect(stdout).not.toHaveBeenCalled();
     expect(stderr).toHaveBeenCalledTimes(1);
   });
 
+  it("installs the Redis skills after redis create and start-redis", async () => {
+    const write = () => {};
+    await afterCreate(cmd(program(), "redis create"), { env: {}, write, fetchRepo: async () => repo() });
+    expect(existsSync(shared("redis-best-practices"))).toBe(true);
+    expect(existsSync(shared("upstash-redis-start"))).toBe(false);
+    await afterCreate(cmd(program(), "start-redis"), { env: {}, write, fetchRepo: async () => repo() });
+    expect(existsSync(shared("upstash-redis-start"))).toBe(true);
+  });
+
   it("skips --no-skills, other commands and failed commands", async () => {
     const fetchRepo = vi.fn(async () => repo());
-    expect(await afterCreate("redis", create(["--no-skills"]), { env: {}, fetchRepo })).toBe(false);
-    expect(await afterCreate("redis", new Command("list"), { env: {}, fetchRepo })).toBe(false);
+    expect(await afterCreate(cmd(program(), "redis create", ["--no-skills"]), { env: {}, fetchRepo })).toBe(false);
+    expect(await afterCreate(cmd(program(), "start-redis", ["--no-skills"]), { env: {}, fetchRepo })).toBe(false);
+    expect(await afterCreate(cmd(program(), "redis list"), { env: {}, fetchRepo })).toBe(false);
     process.exitCode = 1;
-    expect(await afterCreate("redis", create(), { env: {}, fetchRepo })).toBe(false);
+    expect(await afterCreate(cmd(program(), "redis create"), { env: {}, fetchRepo })).toBe(false);
     expect(fetchRepo).not.toHaveBeenCalled();
   });
 
   it("leaves the hint to the caller when the install fails", async () => {
-    const out = capture();
     const failing = async () => {
       throw new Error("offline");
     };
-    expect(await afterCreate("redis", create(), { env: {}, write: out.write, fetchRepo: failing })).toBe(false);
+    expect(await afterCreate(cmd(program(), "redis create"), { env: {}, write: () => {}, fetchRepo: failing })).toBe(false);
   });
 });
 
 describe("agent hint after a project install", () => {
   it("still points at setup on later commands", async () => {
-    await installSkill("upstash-redis-js", { env: {}, write: () => {}, fetchRepo: async () => repo() });
+    await installSkills(["upstash-redis-js"], { env: {}, write: () => {}, fetchRepo: async () => repo() });
     const out = capture();
     expect(await printAgentHint({ env: { CODEX_CI: "1" }, write: out.write })).toBe(true);
     expect(out.lines[0]).toContain("setup --codex --yes");

@@ -68,16 +68,17 @@ export UPSTASH_NO_AGENT_HINTS=1
 
 ### Skills after create
 
-`redis create`, `vector create`, `search create` and `blob create` (or `blob mb`) install that product's skill from [upstash/skills](https://github.com/upstash/skills) into the current project, as `vercel integration add` does for Marketplace products:
+`redis create`, `start-redis`, `vector create`, `search create` and `blob create` (or `blob mb`) install that product's skills from [upstash/skills](https://github.com/upstash/skills) into the current project, as `vercel integration add` does for Marketplace products:
 
-| Command | Skill |
+| Command | Skills |
 |---|---|
-| `redis create` | `upstash-redis-js` |
+| `redis create` | `upstash-redis-js`, `redis-best-practices` |
+| `start-redis` | `upstash-redis-start`, `upstash-redis-js`, `redis-best-practices` |
 | `vector create` | `upstash-vector-js` |
 | `search create` | `upstash-search-js` |
 | `blob create`, `blob mb` | `upstash-blob-js` |
 
-The files go into `.agents/skills/<skill>`, which Codex, Cursor, Gemini CLI, OpenCode, VS Code and GitHub Copilot read. When Claude Code is in use, `.claude/skills/<skill>` becomes a symlink to that folder (a copy where links are not possible). Folders that already have the skill are left alone, and Claude Code is skipped when it has the Upstash plugin.
+Each skill's files go into `.agents/skills/<skill>`, which Codex, Cursor, Gemini CLI, OpenCode, VS Code and GitHub Copilot read. When Claude Code is in use, `.claude/skills/<skill>` becomes a symlink to that folder (a copy where links are not possible). Folders that already have the skill are left alone, and Claude Code is skipped when it has the Upstash plugin.
 
 It never prompts and never writes to stdout. One line on stderr says where the skill went; under a coding agent that does not have the Upstash MCP server yet, the same line mentions `upstash setup`. A failed download is reported on that line and does not fail the command.
 

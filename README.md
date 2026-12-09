@@ -66,6 +66,25 @@ Hints are off when `CI` is set. To turn them off yourself:
 export UPSTASH_NO_AGENT_HINTS=1
 ```
 
+### Skills after create
+
+`redis create`, `vector create`, `search create` and `blob create` (or `blob mb`) install that product's skill from [upstash/skills](https://github.com/upstash/skills) into the current project, as `vercel integration add` does for Marketplace products:
+
+| Command | Skill |
+|---|---|
+| `redis create` | `upstash-redis-js` |
+| `vector create` | `upstash-vector-js` |
+| `search create` | `upstash-search-js` |
+| `blob create`, `blob mb` | `upstash-blob-js` |
+
+The skill goes into `.agents/skills` (read by Codex, OpenCode, VS Code and GitHub Copilot) and into the project skill folder of every other agent in use (`.claude/skills`, `.cursor/skills`, `.gemini/skills`). A folder that already has the skill is left alone, and an agent with the Upstash plugin is skipped. It never prompts and never writes to stdout; one line on stderr says what was installed. A failed download is reported on that line and does not fail the command.
+
+It is off when `CI` is set. To turn it off yourself:
+
+```bash
+export UPSTASH_NO_SKILLS=1
+```
+
 ## No account? Start with a free Redis
 
 If you are an AI agent (or just want to try things out) and need a Redis DB to use or experiment with, you don't need an Upstash account:

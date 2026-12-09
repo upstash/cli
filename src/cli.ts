@@ -16,6 +16,7 @@ import { registerSetup } from "./commands/setup.js";
 import { handleError } from "./output.js";
 import { withDefaultCommand } from "./default-command.js";
 import { afterCommand, isRootHelp, printAgentHint } from "./agent-hints.js";
+import { afterCreate } from "./agent-skills.js";
 import dotenv from "dotenv";
 
 // Pre-scan argv for --env-path before Commander parses, so dotenv loads
@@ -45,12 +46,16 @@ program
   .addHelpText(
     "after",
     "\nConnect your coding agents to Upstash: upstash setup\n" +
-      "Set UPSTASH_NO_AGENT_HINTS=1 to turn off the coding-agent hints.",
+      "Set UPSTASH_NO_AGENT_HINTS=1 to turn off the coding-agent hints.\n" +
+      "Creating a Redis, Vector, Search or Blob resource also installs its agent skill into the\n" +
+      "current project (.agents/skills and the folders of the agents in use); set UPSTASH_NO_SKILLS=1 to skip it.",
   )
   .hook("postAction", async (_program, action) => {
     let top: Command = action;
     while (top.parent && top.parent !== program) top = top.parent;
     await afterCommand(top.name());
+    // After `<product> create`, install that product's agent skill into the project.
+    await afterCreate(top.name(), action === top ? undefined : action.name());
   });
 
 registerLogin(program);

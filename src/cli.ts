@@ -46,9 +46,7 @@ program
   .addHelpText(
     "after",
     "\nConnect your coding agents to Upstash: upstash setup\n" +
-      "Set UPSTASH_NO_AGENT_HINTS=1 to turn off the coding-agent hints.\n" +
-      "Creating a Redis, Vector, Search or Blob resource (or running start-redis) also installs its agent\n" +
-      "skills into the current project (.agents/skills, linked into .claude/skills); skip it with --no-skills or UPSTASH_NO_SKILLS=1.",
+      "Set UPSTASH_NO_AGENT_HINTS=1 to turn off the coding-agent hints.",
   )
   .hook("postAction", async (_program, action) => {
     let top: Command = action;

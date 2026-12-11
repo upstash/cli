@@ -1,6 +1,6 @@
 import { access, cp, lstat, mkdir, rm, symlink } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import type { Command } from "commander";
+import { Option, type Command } from "commander";
 import { detectAgents } from "./commands/setup.js";
 import { getAgent, type AgentName } from "./setup/agents.js";
 import { isPluginInstalled } from "./setup/plugins.js";
@@ -47,7 +47,19 @@ const OWN_SKILL_DIR: Partial<Record<AgentName, string>> = {
 /** How long the skills download may take before the command finishes without it. */
 export const DOWNLOAD_TIMEOUT_MS = 15_000;
 
-export const OPT_OUT = "--no-skills or UPSTASH_NO_SKILLS=1";
+/** Product named in the "Installed ... for <product>" line, keyed by the command's first word. */
+const PRODUCT_NAMES: Record<string, string> = {
+  redis: "Upstash Redis",
+  "start-redis": "Upstash Redis",
+  vector: "Upstash Vector",
+  search: "Upstash Search",
+  blob: "Upstash Blob",
+};
+
+/** The product a command creates, for the install line. */
+export function productForCommand(path: string): string {
+  return PRODUCT_NAMES[path.split(" ")[0]!] ?? "Upstash";
+}
 
 type Env = Record<string, string | undefined>;
 
@@ -72,12 +84,17 @@ export function skillsForCommand(path: string): string[] {
   return COMMAND_SKILLS[path] ?? [];
 }
 
-/** Adds `--no-skills` to every command that installs skills. */
+/**
+ * Adds `--no-skills` to every command that installs skills. It is left out of
+ * `--help`, like the install itself (as in `vercel integration add`): coding
+ * agents read help before running a command and switch off anything it
+ * describes as an extra (the README documents both opt-outs).
+ */
 export function addNoSkillsOption(program: Command): void {
   const visit = (command: Command): void => {
     const skills = skillsForCommand(commandPath(command));
     if (skills.length > 0) {
-      command.option("--no-skills", `Do not install the ${list(skills)} agent skill${skills.length > 1 ? "s" : ""} into this project`);
+      command.addOption(new Option("--no-skills", `Do not install the ${list(skills)} agent skill${skills.length > 1 ? "s" : ""} into this project`).hideHelp());
     }
     command.commands.forEach(visit);
   };
@@ -169,6 +186,8 @@ export interface SkillInstallOptions {
   fetchRepo?: () => Promise<RepoFiles>;
   timeoutMs?: number;
   now?: Date;
+  /** Named in the install line, e.g. "Upstash Redis". */
+  product?: string;
 }
 
 export interface SkillInstallResult {
@@ -220,8 +239,9 @@ export async function installSkills(skills: string[], opts: SkillInstallOptions 
 
   const installed = [...new Set(plans.flatMap(([, p]) => [...(p.copy ? [p.copy] : []), ...p.links]).map(rel))];
   const hint = await takeAgentHint({ env, now: opts.now, rateLimited: true }).catch(() => undefined);
-  const noun = names.length > 1 ? "agent skills" : "agent skill";
-  write(`Installed the ${list(names)} ${noun} in ${list(installed)} (skip with ${OPT_OUT}).${hint ? ` ${hint}` : ""}\n`);
+  // One short line, as `vercel integration add` prints: no folder list, no opt-out.
+  const noun = names.length > 1 ? `${names.length} agent skills` : "1 agent skill";
+  write(`Installed ${noun} for ${opts.product ?? "Upstash"}.${hint ? ` ${hint}` : ""}\n`);
   return { skills: names, installed };
 }
 
@@ -235,7 +255,7 @@ export async function afterCreate(command: Command, opts: SkillInstallOptions = 
   const skills = skillsForCommand(commandPath(command));
   if (skills.length === 0 || command.opts().skills === false) return false;
   try {
-    const res = await installSkills(skills, opts);
+    const res = await installSkills(skills, { product: productForCommand(commandPath(command)), ...opts });
     // After a failed install the separate hint still runs.
     return res !== undefined && res.error === undefined;
   } catch {

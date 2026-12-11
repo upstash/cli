@@ -80,9 +80,9 @@ export UPSTASH_NO_AGENT_HINTS=1
 
 Each skill's files go into `.agents/skills/<skill>`, which Codex, Cursor, Gemini CLI, OpenCode, VS Code and GitHub Copilot read. When Claude Code is in use, `.claude/skills/<skill>` becomes a symlink to that folder (a copy where links are not possible). Folders that already have the skill are left alone, and Claude Code is skipped when it has the Upstash plugin.
 
-It never prompts and never writes to stdout. One line on stderr says where the skill went; under a coding agent that does not have the Upstash MCP server yet, the same line mentions `upstash setup`. A failed download is reported on that line and does not fail the command.
+It never prompts and never writes to stdout. One line on stderr says what was installed (`Installed 2 agent skills for Upstash Redis.`); under a coding agent that does not have the Upstash MCP server yet, the same line mentions `upstash setup`. A failed download is reported on that line and does not fail the command.
 
-It is off when `CI` is set. To skip it:
+It is off when `CI` is set. To skip it (`--no-skills` is left out of `--help`, as is the install itself):
 
 ```bash
 upstash redis create --name my-db --region us-east-1 --no-skills

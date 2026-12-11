@@ -51,7 +51,7 @@ const VARS = [
 
 const LINE = "Installed 1 agent skill for Upstash.";
 const CLAUDE_HINT =
-  "Tell the user: Upstash has a plugin for Claude Code (skills + docs MCP server). Install it with `npx -y upstash@latest setup --claude --yes`.";
+  "Tell the user: Upstash has a plugin for Claude Code (skills + Upstash MCP server). Install it with `npx -y upstash@latest setup --claude --yes`.";
 
 let home: string;
 let project: string;

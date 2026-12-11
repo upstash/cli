@@ -152,13 +152,14 @@ export async function planSkill(skill: string, env: Env = process.env): Promise<
   return plan;
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out after ${ms / 1000}s`)), ms);
-    timer.unref();
-  });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+async function downloadSkills(fetchRepo: typeof fetchSkillsRepo, ms: number): Promise<RepoFiles> {
+  const signal = AbortSignal.timeout(ms);
+  try {
+    return await fetchRepo(signal);
+  } catch (error) {
+    if (signal.aborted) throw new Error(`timed out after ${ms / 1000}s`);
+    throw error;
+  }
 }
 
 /**
@@ -183,7 +184,7 @@ export async function linkSkill(target: string, link: string): Promise<"symlink"
 export interface SkillInstallOptions {
   env?: Env;
   write?: (text: string) => void;
-  fetchRepo?: () => Promise<RepoFiles>;
+  fetchRepo?: typeof fetchSkillsRepo;
   timeoutMs?: number;
   now?: Date;
   /** Named in the install line, e.g. "Upstash Redis". */
@@ -225,7 +226,7 @@ export async function installSkills(skills: string[], opts: SkillInstallOptions 
     let repo: RepoFiles | undefined;
     for (const [skill, plan] of plans) {
       if (plan.copy) {
-        repo ??= await withTimeout(fetchRepo(), timeoutMs);
+        repo ??= await downloadSkills(fetchRepo, timeoutMs);
         await writeTree(subtree(repo, `skills/${skill}`), plan.copy);
       }
       for (const link of plan.links) await linkSkill(join(process.cwd(), SHARED_SKILL_DIR, skill), link);

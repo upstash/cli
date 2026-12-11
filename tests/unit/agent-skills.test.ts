@@ -317,14 +317,20 @@ describe("installSkills", () => {
     expect(existsSync(shared())).toBe(false);
   });
 
-  it("gives up on a slow download", async () => {
+  it("aborts a slow download and reports the timeout", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+      }),
+    );
     const res = await installSkills(["upstash-redis-js"], {
       env: {},
       write: () => {},
-      fetchRepo: () => new Promise(() => {}),
       timeoutMs: 20,
     });
     expect(res?.error).toContain("timed out");
+    expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(existsSync(shared())).toBe(false);
   });
 });
 

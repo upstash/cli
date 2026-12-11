@@ -49,8 +49,7 @@ const VARS = [
   "APPDATA",
 ];
 
-const LINE = "Installed the upstash-redis-js agent skill in";
-const OPT_OUT = "(skip with --no-skills or UPSTASH_NO_SKILLS=1).";
+const LINE = "Installed 1 agent skill for Upstash.";
 const CLAUDE_HINT =
   "Upstash plugin for Claude Code: `npx -y upstash@latest setup --claude --yes`. Guide: https://upstash.com/get-started.md";
 
@@ -158,6 +157,9 @@ describe("addNoSkillsOption", () => {
     expect(has("redis", "list")).toBe(false);
     expect(has("team", "create")).toBe(false);
     expect(has("setup")).toBe(false);
+    // Kept out of --help, like the install itself: agents switch off what help describes.
+    expect(find("redis", "create").helpInformation()).not.toContain("--no-skills");
+    expect(find("start-redis").helpInformation()).not.toContain("--no-skills");
   });
 });
 
@@ -207,13 +209,13 @@ describe("installSkills", () => {
     expect(lstatSync(claude()).isSymbolicLink()).toBe(true);
     expect(readlinkSync(claude())).toBe(join("..", "..", ".agents", "skills", "upstash-redis-js"));
     expect(readFileSync(join(claude(), "SKILL.md"), "utf8")).toContain("redis");
-    expect(out.lines).toEqual([`${LINE} .agents/skills and .claude/skills ${OPT_OUT} ${CLAUDE_HINT}\n`]);
+    expect(out.lines).toEqual([`${LINE} ${CLAUDE_HINT}\n`]);
   });
 
   it("leaves the hint out without an agent, when hints are off, or when it was just shown", async () => {
     const out = capture();
     await installSkills(["upstash-redis-js"], { env: {}, write: out.write, fetchRepo: async () => repo() });
-    expect(out.lines).toEqual([`${LINE} .agents/skills ${OPT_OUT}\n`]);
+    expect(out.lines).toEqual([`${LINE}\n`]);
 
     rmSync(join(project, ".agents"), { recursive: true });
     out.lines.length = 0;
@@ -222,7 +224,7 @@ describe("installSkills", () => {
       write: out.write,
       fetchRepo: async () => repo(),
     });
-    expect(out.lines).toEqual([`${LINE} .agents/skills and .claude/skills ${OPT_OUT}\n`]);
+    expect(out.lines).toEqual([`${LINE}\n`]);
 
     rmSync(join(project, ".agents"), { recursive: true });
     rmSync(join(project, ".claude"), { recursive: true });
@@ -231,7 +233,7 @@ describe("installSkills", () => {
     await printAgentHint({ env: { CLAUDECODE: "1" }, write: () => {}, rateLimited: true });
     resetAgentHints();
     await installSkills(["upstash-redis-js"], { env: { CLAUDECODE: "1" }, write: out.write, fetchRepo: async () => repo() });
-    expect(out.lines).toEqual([`${LINE} .agents/skills and .claude/skills ${OPT_OUT}\n`]);
+    expect(out.lines).toEqual([`${LINE}\n`]);
   });
 
   it("installs several skills from one download, in one line", async () => {
@@ -249,7 +251,7 @@ describe("installSkills", () => {
     expect(readFileSync(join(shared("upstash-redis-start"), "SKILL.md"), "utf8")).toBe("start");
     expect(lstatSync(claude("upstash-redis-js")).isSymbolicLink()).toBe(true);
     expect(out.lines).toEqual([
-      `Installed the upstash-redis-start, upstash-redis-js and redis-best-practices agent skills in .agents/skills and .claude/skills ${OPT_OUT}\n`,
+      "Installed 3 agent skills for Upstash.\n",
     ]);
   });
 
@@ -257,7 +259,7 @@ describe("installSkills", () => {
     mkdirSync(shared("upstash-redis-js"), { recursive: true });
     const out = capture();
     await installSkills(["upstash-redis-js", "redis-best-practices"], { env: {}, write: out.write, fetchRepo: async () => repo() });
-    expect(out.lines).toEqual([`Installed the redis-best-practices agent skill in .agents/skills ${OPT_OUT}\n`]);
+    expect(out.lines).toEqual([`${LINE}\n`]);
   });
 
   it("gives the manual command for every skill when the download fails", async () => {
@@ -353,8 +355,10 @@ describe("afterCreate", () => {
   });
 
   it("installs the Redis skills after redis create and start-redis", async () => {
-    const write = () => {};
+    const out = capture();
+    const write = out.write;
     await afterCreate(cmd(program(), "redis create"), { env: {}, write, fetchRepo: async () => repo() });
+    expect(out.lines).toEqual(["Installed 2 agent skills for Upstash Redis.\n"]);
     expect(existsSync(shared("redis-best-practices"))).toBe(true);
     expect(existsSync(shared("upstash-redis-start"))).toBe(false);
     await afterCreate(cmd(program(), "start-redis"), { env: {}, write, fetchRepo: async () => repo() });

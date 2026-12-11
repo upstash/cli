@@ -16,6 +16,7 @@ import { registerSetup } from "./commands/setup.js";
 import { handleError } from "./output.js";
 import { withDefaultCommand } from "./default-command.js";
 import { afterCommand, isRootHelp, printAgentHint } from "./agent-hints.js";
+import { addNoSkillsOption, afterCreate } from "./agent-skills.js";
 import dotenv from "dotenv";
 
 // Pre-scan argv for --env-path before Commander parses, so dotenv loads
@@ -50,6 +51,9 @@ program
   .hook("postAction", async (_program, action) => {
     let top: Command = action;
     while (top.parent && top.parent !== program) top = top.parent;
+    // After a create command, install that product's agent skills into the project.
+    // Its line carries the agent hint, so the separate hint is skipped then.
+    if (await afterCreate(action)) return;
     await afterCommand(top.name());
   });
 
@@ -64,6 +68,7 @@ registerVector(program);
 registerSearch(program);
 registerQStash(program);
 registerBlob(program);
+addNoSkillsOption(program);
 
 const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const args = withDefaultCommand(process.argv.slice(2), interactive);

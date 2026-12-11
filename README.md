@@ -54,9 +54,9 @@ The MCP server signs in with OAuth: on first use your agent opens a consent page
 
 ### Hints from other commands
 
-After other commands succeed, the CLI may print one line pointing at `setup`. It never prompts, never installs anything, and never writes to stdout, so JSON output is unchanged.
+After other commands succeed, the CLI may print one line pointing at `setup`. The hint itself never prompts or runs setup. JSON output is unchanged.
 
-- **Coding agents.** When the CLI runs under a coding agent (detected from `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CODEX_CI`/`CODEX_SANDBOX`/`CODEX_THREAD_ID`, `CURSOR_AGENT`, `GEMINI_CLI`, `OPENCODE`, `CLINE_ACTIVE`, `AGENT` or `AI_AGENT`), a line on stderr shows `npx -y upstash@latest setup --<agent> --yes`. For Claude Code, the hint asks the agent to share the plugin command with the user. For other agents, it includes the [setup guide](https://upstash.com/get-started.md). The hint appears at most once every 3 days per agent (always on root `--help`) and not when that agent already has the Upstash plugin, MCP server or skills.
+- **Coding agents.** When the CLI runs under a coding agent (detected from `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CODEX_CI`/`CODEX_SANDBOX`/`CODEX_THREAD_ID`, `CURSOR_AGENT`, `GEMINI_CLI`, `OPENCODE`, `CLINE_ACTIVE`, `AGENT` or `AI_AGENT`), a line on stderr shows `npx -y upstash@latest setup --<agent> --yes`. For Claude Code, the hint asks the agent to share the plugin command with the user. For other agents, it includes the [setup guide](https://upstash.com/get-started.md). The hint appears at most once every 3 days per agent (always on root `--help`) and is skipped when that agent has the Upstash plugin, MCP server, `upstash` skill or a global product skill. A project product skill alone does not suppress it.
 - **People at a terminal.** Once per machine, if a coding agent is installed without Upstash, a dimmed tip on stderr mentions `upstash setup`.
 - Nothing is printed after `setup`, `telemetry` or a failed command.
 
@@ -64,6 +64,29 @@ Hints are off when `CI` is set. To turn them off yourself:
 
 ```bash
 export UPSTASH_NO_AGENT_HINTS=1
+```
+
+### Skills after create
+
+`redis create`, `start-redis`, `vector create`, `search create` and `blob create` (or `blob mb`) install that product's skills from [upstash/skills](https://github.com/upstash/skills) into the current project, as `vercel integration add` does for Marketplace products:
+
+| Command | Skills |
+|---|---|
+| `redis create` | `upstash-redis-js`, `redis-best-practices` |
+| `start-redis` | `upstash-redis-start`, `upstash-redis-js`, `redis-best-practices` |
+| `vector create` | `upstash-vector-js` |
+| `search create` | `upstash-search-js` |
+| `blob create`, `blob mb` | `upstash-blob-js` |
+
+Each skill's files go into `.agents/skills/<skill>`, which Codex, Cursor, Gemini CLI, OpenCode, VS Code and GitHub Copilot read. When Claude Code is in use, `.claude/skills/<skill>` becomes a symlink to that folder (a copy where links are not possible). Folders that already have the skill are left alone, and Claude Code is skipped when it has the Upstash plugin.
+
+It never prompts and never writes to stdout. One line on stderr says what was installed (`Installed 2 agent skills for Upstash Redis.`); under a coding agent that does not have the Upstash MCP server yet, the same line mentions `upstash setup`. A failed download is reported on that line and does not fail the command.
+
+It is off when `CI` is set. To skip it (`--no-skills` is left out of `--help`, as is the install itself):
+
+```bash
+upstash redis create --name my-db --region us-east-1 --no-skills
+export UPSTASH_NO_SKILLS=1   # every create
 ```
 
 ## No account? Start with a free Redis

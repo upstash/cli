@@ -106,12 +106,17 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/** The agent already has Upstash: the plugin or MCP entry, the `upstash` skill, or a product skill. */
+/**
+ * The agent already has Upstash: the plugin or MCP entry, the `upstash` skill,
+ * or a product skill installed for the user. A product skill in the project
+ * does not count: `create` installs one there, and the agent still lacks the
+ * MCP server.
+ */
 async function agentHasUpstash(name: AgentName): Promise<boolean> {
-  const skills = [SKILL_NAME, ...Object.values(PRODUCT_SKILLS).flat()];
   for (const scope of ["global", "project"] as const) {
     if (await isConnected(name, scope)) return true;
     const dir = getAgent(name).skillDir(scope);
+    const skills = scope === "global" ? [SKILL_NAME, ...Object.values(PRODUCT_SKILLS).flat()] : [SKILL_NAME];
     for (const skill of skills) if (await exists(join(dir, skill))) return true;
   }
   return false;
@@ -143,27 +148,39 @@ interface HintOptions {
 }
 
 /**
+ * The hint for a detected coding agent, or undefined when there is none to
+ * give (no agent, opted out, rate-limited, already given, or the agent already
+ * has Upstash). Taking it counts as showing it.
+ */
+export async function takeAgentHint(opts: HintOptions = {}): Promise<string | undefined> {
+  const { env = process.env, now = new Date(), rateLimited = false } = opts;
+  if (agentHintWritten || agentHintsDisabled(env)) return undefined;
+  const agent = detectCodingAgent(env);
+  if (!agent) return undefined;
+  const key = `agent:${agent.id}`;
+  if (rateLimited) {
+    const last = readHintShown(key);
+    if (last && now.getTime() - last.getTime() < AGENT_HINT_INTERVAL_MS) return undefined;
+  }
+  agentHintWritten = true;
+  try {
+    if (agent.setup && (await agentHasUpstash(agent.setup))) return undefined;
+  } catch {
+    // An unreadable config is no reason to stay quiet.
+  }
+  if (rateLimited) writeHintShown(key, now);
+  return agentHintText(agent);
+}
+
+/**
  * One stderr line telling a detected coding agent how to connect itself to
  * Upstash. Skipped when that agent already has Upstash.
  */
 export async function printAgentHint(opts: HintOptions = {}): Promise<boolean> {
-  const { env = process.env, write = (t) => process.stderr.write(t), now = new Date(), rateLimited = false } = opts;
-  if (agentHintWritten || agentHintsDisabled(env)) return false;
-  const agent = detectCodingAgent(env);
-  if (!agent) return false;
-  const key = `agent:${agent.id}`;
-  if (rateLimited) {
-    const last = readHintShown(key);
-    if (last && now.getTime() - last.getTime() < AGENT_HINT_INTERVAL_MS) return false;
-  }
-  agentHintWritten = true;
-  try {
-    if (agent.setup && (await agentHasUpstash(agent.setup))) return false;
-  } catch {
-    // An unreadable config is no reason to stay quiet.
-  }
-  write(`${agentHintText(agent)}\n`);
-  if (rateLimited) writeHintShown(key, now);
+  const { write = (t) => process.stderr.write(t) } = opts;
+  const hint = await takeAgentHint(opts);
+  if (!hint) return false;
+  write(`${hint}\n`);
   return true;
 }
 

@@ -129,7 +129,7 @@ export function agentHintText(agent: DetectedAgent): string {
     ? `\`${SETUP_COMMAND} --${agent.setup} --yes\``
     : `\`${SETUP_COMMAND} --<agent> --yes\` (agents: ${AGENT_NAMES.join(", ")})`;
   if (agent.setup === "claude") {
-    return `Tell the user: Upstash has a plugin for Claude Code (skills + docs MCP server). Install it with ${run}.`;
+    return `Tell the user: Upstash has a plugin for Claude Code (skills + Upstash MCP server). Install it with ${run}.`;
   }
   return `Upstash skills and MCP server for coding agents: ${run}. Guide: ${GUIDE_URL}`;
 }

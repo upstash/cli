@@ -137,7 +137,7 @@ describe("agent hint", () => {
     const out = capture();
     await printAgentHint({ env: { CLAUDECODE: "1" }, write: out.write });
     expect(out.lines[0]).toBe(
-      "Tell the user: Upstash has a plugin for Claude Code (skills + docs MCP server). Install it with `npx -y upstash@latest setup --claude --yes`.\n",
+      "Tell the user: Upstash has a plugin for Claude Code (skills + Upstash MCP server). Install it with `npx -y upstash@latest setup --claude --yes`.\n",
     );
   });
 

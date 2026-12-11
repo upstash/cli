@@ -133,18 +133,19 @@ describe("agent hint", () => {
     );
   });
 
-  it("names the plugin under Claude Code", async () => {
+  it("asks Claude Code to share the plugin command with the user", async () => {
     const out = capture();
     await printAgentHint({ env: { CLAUDECODE: "1" }, write: out.write });
     expect(out.lines[0]).toBe(
-      "Upstash plugin for Claude Code: `npx -y upstash@latest setup --claude --yes`. Guide: https://upstash.com/get-started.md\n",
+      "Tell the user: Upstash has a plugin for Claude Code (skills + docs MCP server). Install it with `npx -y upstash@latest setup --claude --yes`.\n",
     );
   });
 
-  it("gives no instructions to the agent", async () => {
+  it("keeps the setup guide for other agents", async () => {
     const out = capture();
-    await printAgentHint({ env: { CLAUDECODE: "1" }, write: out.write });
-    expect(out.lines[0]).not.toMatch(/\bask\b|\bplease\b|\bshould\b|\bmust\b/i);
+    await printAgentHint({ env: { CURSOR_AGENT: "1" }, write: out.write });
+    expect(out.lines[0]).toContain("setup --cursor --yes`. Guide: https://upstash.com/get-started.md");
+    expect(out.lines[0]).not.toContain("Tell the user");
   });
 
   it("lists the flags for agents setup has no flag for", async () => {

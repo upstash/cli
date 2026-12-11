@@ -54,9 +54,9 @@ The MCP server signs in with OAuth: on first use your agent opens a consent page
 
 ### Hints from other commands
 
-After other commands succeed, the CLI may print one line pointing at `setup`. It never prompts, never installs anything, and never writes to stdout, so JSON output is unchanged.
+After other commands succeed, the CLI may print one line pointing at `setup`. The hint itself never prompts or runs setup. JSON output is unchanged.
 
-- **Coding agents.** When the CLI runs under a coding agent (detected from `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CODEX_CI`/`CODEX_SANDBOX`/`CODEX_THREAD_ID`, `CURSOR_AGENT`, `GEMINI_CLI`, `OPENCODE`, `CLINE_ACTIVE`, `AGENT` or `AI_AGENT`), a line on stderr names `npx -y upstash@latest setup --<agent> --yes` and the [setup guide](https://upstash.com/get-started.md). It appears at most once every 3 days per agent (always on root `--help`) and not when that agent already has the Upstash plugin, MCP server or skills.
+- **Coding agents.** When the CLI runs under a coding agent (detected from `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CODEX_CI`/`CODEX_SANDBOX`/`CODEX_THREAD_ID`, `CURSOR_AGENT`, `GEMINI_CLI`, `OPENCODE`, `CLINE_ACTIVE`, `AGENT` or `AI_AGENT`), a line on stderr shows `npx -y upstash@latest setup --<agent> --yes`. For Claude Code, the hint asks the agent to share the plugin command with the user. For other agents, it includes the [setup guide](https://upstash.com/get-started.md). The hint appears at most once every 3 days per agent (always on root `--help`) and is skipped when that agent has the Upstash plugin, MCP server, `upstash` skill or a global product skill. A project product skill alone does not suppress it.
 - **People at a terminal.** Once per machine, if a coding agent is installed without Upstash, a dimmed tip on stderr mentions `upstash setup`.
 - Nothing is printed after `setup`, `telemetry` or a failed command.
 

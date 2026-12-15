@@ -7,6 +7,8 @@ interface StoredConfig {
   email?: string;
   api_key?: string;
   telemetry_disabled?: boolean;
+  /** When each coding-agent hint was last printed (ISO time), keyed by agent id or "terminal". */
+  hints_shown?: Record<string, string>;
 }
 
 type RawConfig = StoredConfig & { apiKey?: string };
@@ -67,15 +69,25 @@ function writeStoredConfig(body: StoredConfig): string {
   return path;
 }
 
+/** Settings that outlive a login: logging in or out must not reset them. */
+function preferencesOf(existing: RawConfig | null): StoredConfig {
+  return {
+    ...(existing?.telemetry_disabled === undefined ? {} : { telemetry_disabled: existing.telemetry_disabled }),
+    ...(existing?.hints_shown === undefined ? {} : { hints_shown: existing.hints_shown }),
+  };
+}
+
+function credentialsOf(existing: RawConfig | null): StoredConfig {
+  const apiKey = existing?.api_key ?? existing?.apiKey;
+  return {
+    ...(existing?.email === undefined ? {} : { email: existing.email }),
+    ...(apiKey ? { api_key: apiKey } : {}),
+  };
+}
+
 export function writeConfig(auth: Auth): string {
   const existing = readRawConfig(getConfigPath());
-  return writeStoredConfig({
-    email: auth.email,
-    api_key: auth.apiKey,
-    ...(existing?.telemetry_disabled === undefined
-      ? {}
-      : { telemetry_disabled: existing.telemetry_disabled }),
-  });
+  return writeStoredConfig({ email: auth.email, api_key: auth.apiKey, ...preferencesOf(existing) });
 }
 
 export function readTelemetryDisabled(): boolean {
@@ -84,17 +96,27 @@ export function readTelemetryDisabled(): boolean {
 
 export function writeTelemetryDisabled(disabled: boolean): string {
   const existing = readRawConfig(getConfigPath());
+  return writeStoredConfig({ ...credentialsOf(existing), ...preferencesOf(existing), telemetry_disabled: disabled });
+}
+
+export function readHintShown(key: string): Date | undefined {
+  const at = readRawConfig(getConfigPath())?.hints_shown?.[key];
+  const date = at ? new Date(at) : undefined;
+  return date && !Number.isNaN(date.getTime()) ? date : undefined;
+}
+
+export function writeHintShown(key: string, at: Date = new Date()): string {
+  const existing = readRawConfig(getConfigPath());
+  const prefs = preferencesOf(existing);
   return writeStoredConfig({
-    ...(existing?.email === undefined ? {} : { email: existing.email }),
-    ...(existing?.api_key ?? existing?.apiKey
-      ? { api_key: existing.api_key ?? existing.apiKey }
-      : {}),
-    telemetry_disabled: disabled,
+    ...credentialsOf(existing),
+    ...prefs,
+    hints_shown: { ...prefs.hints_shown, [key]: at.toISOString() },
   });
 }
 
 /**
- * Drops the credentials, keeping any telemetry preference: logging out must not
+ * Drops the credentials, keeping the preferences: logging out must not
  * silently turn telemetry back on. Returns whether credentials were there.
  */
 export function deleteConfig(): boolean {
@@ -102,10 +124,11 @@ export function deleteConfig(): boolean {
   const existing = readRawConfig(path);
   if (!existing) return false;
   const hadCredentials = Boolean(existing.email && (existing.api_key ?? existing.apiKey));
-  if (existing.telemetry_disabled === undefined) {
+  const prefs = preferencesOf(existing);
+  if (Object.keys(prefs).length === 0) {
     rmSync(path);
   } else {
-    writeStoredConfig({ telemetry_disabled: existing.telemetry_disabled });
+    writeStoredConfig(prefs);
   }
   return hadCredentials;
 }

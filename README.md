@@ -52,6 +52,20 @@ upstash setup --dry-run                    # show what would change
 
 The MCP server signs in with OAuth: on first use your agent opens a consent page where you pick the account (turn read-only off if the agent should change resources). Setup never writes an API key into an agent's config. Rerunning `setup` updates what it installed.
 
+### Hints from other commands
+
+After other commands succeed, the CLI may print one line pointing at `setup`. It never prompts, never installs anything, and never writes to stdout, so JSON output is unchanged.
+
+- **Coding agents.** When the CLI runs under a coding agent (detected from `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CODEX_CI`/`CODEX_SANDBOX`/`CODEX_THREAD_ID`, `CURSOR_AGENT`, `GEMINI_CLI`, `OPENCODE`, `CLINE_ACTIVE`, `AGENT` or `AI_AGENT`), a line on stderr shows `npx -y upstash@latest setup --<agent> --yes`. For Claude Code, the hint asks the agent to share the plugin command with the user. For other agents, it includes the [setup guide](https://upstash.com/get-started.md). The hint appears at most once every 3 days per agent (always on root `--help`) and not when that agent already has the Upstash plugin, MCP server or skills.
+- **People at a terminal.** Once per machine, if a coding agent is installed without Upstash, a dimmed tip on stderr mentions `upstash setup`.
+- Nothing is printed after `setup`, `telemetry` or a failed command.
+
+Hints are off when `CI` is set. To turn them off yourself:
+
+```bash
+export UPSTASH_NO_AGENT_HINTS=1
+```
+
 ## No account? Start with a free Redis
 
 If you are an AI agent (or just want to try things out) and need a Redis DB to use or experiment with, you don't need an Upstash account:

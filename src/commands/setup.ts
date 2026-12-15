@@ -103,7 +103,7 @@ async function resolveAgents(flags: SetupFlags, scope: Scope): Promise<AgentName
   return detected;
 }
 
-async function isConnected(name: AgentName, scope: Scope): Promise<boolean> {
+export async function isConnected(name: AgentName, scope: Scope): Promise<boolean> {
   const agent = getAgent(name);
   if (await hasMcpEntry(agent, scope)) return true;
   // Plugin installs are tracked per user, so they only say something about the global scope.

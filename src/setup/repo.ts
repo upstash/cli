@@ -72,11 +72,11 @@ export function stripTopDir(files: RepoFiles): RepoFiles {
 }
 
 /** Downloads upstash/skills at its default branch. */
-export async function fetchSkillsRepo(): Promise<RepoFiles> {
+export async function fetchSkillsRepo(signal?: AbortSignal): Promise<RepoFiles> {
   const url = `https://codeload.github.com/${SKILLS_REPO}/tar.gz/main`;
   let res: Response;
   try {
-    res = await fetch(url, { headers: { "User-Agent": "upstash/cli" } });
+    res = await fetch(url, { signal, headers: { "User-Agent": "upstash/cli" } });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error(`Could not download ${SKILLS_REPO}: ${reason}`);

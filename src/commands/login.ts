@@ -22,7 +22,7 @@ export function registerLogin(program: Command): void {
       try {
         await request<unknown>({ email, apiKey }, "GET", "/v2/redis/databases");
       } catch (err) {
-        if (err instanceof HttpError && (err.status === 401 || err.status === 403)) {
+        if (err instanceof HttpError && err.status === 401) {
           throw plainError("Authentication failed: the email and API key combination is not valid.");
         }
         const reason = err instanceof Error ? err.message : String(err);

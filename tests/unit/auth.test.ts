@@ -160,6 +160,22 @@ describe("login / logout commands (flag form)", () => {
     }
   });
 
+  it("login reports why valid credentials were refused", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response('{"error":"You are not allowed to do this operation"}', { status: 403 }),
+    );
+    try {
+      const p = authProgram();
+      registerLogin(p);
+      await expect(
+        captureStdout(p, ["login", "--email", "finance@b.com", "--api-key", "good-key"]),
+      ).rejects.toThrow("Could not verify credentials: You are not allowed to do this operation");
+      expect(readConfig()).toBeNull();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it("logout removes the saved file and reports the path", async () => {
     writeConfig({ email: "a@b.com", apiKey: "key-1" });
     const p = authProgram();

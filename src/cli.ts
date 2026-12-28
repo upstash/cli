@@ -17,7 +17,7 @@ import { handleError } from "./output.js";
 import { withDefaultCommand } from "./default-command.js";
 import { afterCommand, isRootHelp, printAgentHint } from "./agent-hints.js";
 import { addNoSkillsOption, afterCreate } from "./agent-skills.js";
-import dotenv from "dotenv";
+import { loadEnvFile } from "./env-file.js";
 
 // Pre-scan argv for --env-path before Commander parses, so dotenv loads
 // the right file before any command action reads process.env.
@@ -28,8 +28,8 @@ function findEnvPath(argv: string[]): string | undefined {
   return i !== -1 ? argv[i + 1] : undefined;
 }
 const envFilePath = findEnvPath(process.argv);
-const dotenvResult = dotenv.config(envFilePath ? { path: envFilePath } : undefined);
-if (envFilePath && dotenvResult.error) {
+const envFileError = loadEnvFile(envFilePath);
+if (envFilePath && envFileError) {
   console.error(JSON.stringify({ error: `Could not load env file: ${envFilePath}` }));
   process.exit(1);
 }

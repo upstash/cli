@@ -1,5 +1,4 @@
 import { Command } from "commander";
-import { isFromEnvFile } from "../../env-file.js";
 import { printJSON } from "../../output.js";
 
 /** Hosts of Upstash Redis, including databases created through Vercel KV and Laravel Cloud. */
@@ -29,18 +28,6 @@ export function registerExec(redis: Command): void {
       if (!dbUrl || !dbToken) {
         throw new Error(
           "Database credentials required. Provide --db-url and --db-token or set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN environment variables."
-        );
-      }
-
-      // A URL from the env file is only used with the token from that same file.
-      const urlFromFile = flags.dbUrl === undefined && isFromEnvFile("UPSTASH_REDIS_REST_URL");
-      const tokenFromFile = flags.dbToken === undefined && isFromEnvFile("UPSTASH_REDIS_REST_TOKEN");
-      if (urlFromFile && !tokenFromFile) {
-        const tokenSource = flags.dbToken === undefined ? "the shell environment" : "--db-token";
-        throw new Error(
-          `The database URL comes from the env file but the token comes from ${tokenSource}. ` +
-          "Pass --db-url to choose the database, or take both UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN from the env file " +
-          "(without --db-token, and with UPSTASH_REDIS_REST_TOKEN unset in the shell)."
         );
       }
 

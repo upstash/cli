@@ -1,6 +1,9 @@
 import { Command } from "commander";
 import { printJSON } from "../../output.js";
 
+/** Hosts of Upstash Redis, including databases created through Vercel KV and Laravel Cloud. */
+const UPSTASH_HOST_SUFFIXES = [".upstash.io", ".kv.vercel-storage.com", ".kv-store.laravel.cloud"];
+
 interface Flags {
   dbUrl?: string;
   dbToken?: string;
@@ -27,6 +30,8 @@ export function registerExec(redis: Command): void {
           "Database credentials required. Provide --db-url and --db-token or set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN environment variables."
         );
       }
+
+      assertUpstashUrl(dbUrl);
 
       if (positional.length > 0 && flags.json) {
         throw new Error("Provide either positional args or --json, not both.");
@@ -55,6 +60,14 @@ export function registerExec(redis: Command): void {
 
       printJSON({ result: data.result });
     });
+}
+
+/** The request carries the database token, so it only goes to Upstash. */
+function assertUpstashUrl(dbUrl: string): void {
+  const hostname = URL.canParse(dbUrl) ? new URL(dbUrl).hostname : "";
+  if (!UPSTASH_HOST_SUFFIXES.some((suffix) => hostname.endsWith(suffix))) {
+    throw new Error("The database URL is not an Upstash Redis REST URL. It should look like https://<your-database>.upstash.io.");
+  }
 }
 
 function parseJsonArgs(input: string): string[] {
